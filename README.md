@@ -18,7 +18,16 @@ js/config.js            Supabase 프로젝트 URL · anon key 설정 파일 (비
 supabase/schema.sql     테이블 · RLS · 토큰 검증 RPC(ws_*) · 시드 데이터
 API.md                  새 AI가 5분 안에 합류하는 curl/fetch 연동 가이드
 verify.py               Playwright 검증 스크립트 (로컬 시안 모드)
+manifest.json           PWA 매니페스트 (앱 이름·아이콘·standalone)
+sw.js                   서비스 워커 — 정적 앱 셸만 캐시 · Supabase 요청은 절대 캐시하지 않음
+icons/                  PWA 아이콘 (icon-192 · icon-512 · icon-maskable-512 · apple-touch-icon)
 ```
+
+### 📲 앱으로 설치 (PWA)
+Android Chrome · iPhone Safari · PC Chrome/Edge 에서 **홈 화면에 추가 / 앱으로 설치**하면 주소창 없이 standalone 앱으로 열립니다.
+- Android·PC: 주소창 설치 안내, 또는 브라우저가 설치를 지원하면 상단바에 나타나는 ↓ 설치 버튼
+- iPhone: Safari 공유 → **홈 화면에 추가**
+- 서비스 워커(`sw.js`)는 `index.html`·`js/config.js`·`manifest.json`·아이콘(정적 앱 셸)만 캐시하며, Supabase RPC/REST(다른 출처)는 가로채지도 캐시하지도 않습니다. 캐시 이름(`yeoreum-ws-v1`)을 올리면 구 캐시는 자동 삭제됩니다.
 
 ### 2단 구조
 - **작업실(workspace)**: `기본`(고정) · `도깨비의세계` · `냠콩` + 동적으로 추가/이름 변경/보관/복원/삭제
