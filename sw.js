@@ -5,7 +5,7 @@
 'use strict';
 
 var CACHE_PREFIX = 'yeoreum-ws-';
-var CACHE_NAME = 'yeoreum-ws-v1';
+var CACHE_NAME = 'yeoreum-ws-v2';
 
 /* 오프라인에서도 앱 셸이 열리도록 미리 담아 두는 파일들 (모두 같은 출처) */
 var CORE_ASSETS = [
@@ -13,10 +13,10 @@ var CORE_ASSETS = [
   './index.html',
   './js/config.js',
   './manifest.json',
-  './icons/icon-192.png',
-  './icons/icon-512.png',
-  './icons/icon-maskable-512.png',
-  './icons/apple-touch-icon.png'
+  './icons/icon-192.png?v=2',
+  './icons/icon-512.png?v=2',
+  './icons/icon-maskable-512.png?v=2',
+  './icons/apple-touch-icon.png?v=2'
 ];
 
 function isActiveWorker() {

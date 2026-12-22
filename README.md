@@ -27,7 +27,7 @@ icons/                  PWA 아이콘 (icon-192 · icon-512 · icon-maskable-512
 Android Chrome · iPhone Safari · PC Chrome/Edge 에서 **홈 화면에 추가 / 앱으로 설치**하면 주소창 없이 standalone 앱으로 열립니다.
 - Android·PC: 주소창 설치 안내, 또는 브라우저가 설치를 지원하면 상단바에 나타나는 ↓ 설치 버튼
 - iPhone: Safari 공유 → **홈 화면에 추가**
-- 서비스 워커(`sw.js`)는 `index.html`·`js/config.js`·`manifest.json`·아이콘(정적 앱 셸)만 캐시하며, Supabase RPC/REST(다른 출처)는 가로채지도 캐시하지도 않습니다. 캐시 이름(`yeoreum-ws-v1`)을 올리면 구 캐시는 자동 삭제됩니다.
+- 서비스 워커(`sw.js`)는 `index.html`·`js/config.js`·`manifest.json`·아이콘(정적 앱 셸)만 캐시하며, Supabase RPC/REST(다른 출처)는 가로채지도 캐시하지도 않습니다. 캐시 이름(`yeoreum-ws-v2`)을 올리면 구 캐시는 자동 삭제됩니다.
 
 ### 2단 구조
 - **작업실(workspace)**: `기본`(고정) · `도깨비의세계` · `냠콩` + 동적으로 추가/이름 변경/보관/복원/삭제
