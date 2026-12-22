@@ -2757,14 +2757,142 @@ function bindEvents(){
 }
 
 /* ================= PWA (홈 화면 추가 · 앱 설치) ================= */
+/* ---- 새 버전 자동 새로고침 (서비스 워커 업데이트) ----
+   새 sw.js 가 배포되면(install → skipWaiting → clients.claim) 열려 있던 탭의 controllerchange 가 발생한다.
+   · 첫 방문/첫 설치 때 claim 으로 생기는 controllerchange 는 새로고침하지 않는다.
+   · 메시지 초안·입력 중·첨부·모달·관리자 화면 등 작업이 남아 있으면 미루고, 끝나면(입력칸 비움/포커스 빠짐/모달 닫힘) 새로고침한다.
+   · 포커스가 빠진 초안은 sessionStorage 에 잠깐 보관했다가 새 화면에서 그대로 되살린다. */
+const SW_RELOAD_KEY = 'yeoreum-ws-sw-reload-at';
+const SW_UPDATED_KEY = 'yeoreum-ws-sw-updated';
+const SW_DRAFT_KEY = 'yeoreum-ws-composer-draft';
+const SW_CHECK_MS = 5 * 60 * 1000;
+let swReg = null, swHadController = false, swPendingReload = false, swReloading = false, swComposing = false;
+let swPendingTimer = null, swLastCheck = 0;
+
+function swEditable(el){
+  if(!el) return false;
+  const tag = el.tagName;
+  if(tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable) return true;
+  if(tag === 'INPUT'){
+    const t = (el.type || 'text').toLowerCase();
+    return t !== 'checkbox' && t !== 'radio' && t !== 'file' && t !== 'hidden' && t !== 'button' && t !== 'submit';
+  }
+  return false;
+}
+function swIsBusy(){
+  if(document.querySelector('.modal-backdrop, #lightbox, .menu')) return true;
+  const av = document.getElementById('admin-view');
+  if(av && !av.hidden) return true;
+  if(swComposing) return true;
+  if(attUploading) return true;
+  if(pendingAtts && pendingAtts.length) return true;
+  const ta = document.getElementById('composer-input');
+  const ae = document.activeElement;
+  if(ta && ae === ta && ta.value && ta.value.trim()) return true; /* 쓰다 만 글을 입력 중 */
+  if(ae && ae !== ta && swEditable(ae)) return true;
+  /* 다른 입력칸(할 일·자료 추가 등)에 쓰다 만 값이 남아 있으면 */
+  const fields = document.querySelectorAll('input, textarea');
+  for(let i = 0; i < fields.length; i++){
+    const f = fields[i];
+    if(f === ta || f.id === 'attach-input') continue;
+    if(f.type === 'checkbox' || f.type === 'radio' || f.type === 'file' || f.type === 'hidden') continue;
+    if(f.offsetParent === null) continue;
+    if(f.value && f.value.trim()) return true;
+  }
+  return false;
+}
+function swSaveDraft(){
+  const ta = document.getElementById('composer-input');
+  if(!ta || !ta.value || !ta.value.trim()) return;
+  try { sessionStorage.setItem(SW_DRAFT_KEY, JSON.stringify({ text: ta.value, ts: Date.now() })); } catch(e){}
+}
+function swDoReload(){
+  if(swReloading) return;
+  swReloading = true;
+  try {
+    sessionStorage.setItem(SW_RELOAD_KEY, String(Date.now()));
+    sessionStorage.setItem(SW_UPDATED_KEY, '1');
+  } catch(e){}
+  swSaveDraft();
+  location.reload();
+}
+function swArmPendingTimer(){
+  if(swPendingTimer) return;
+  swPendingTimer = setInterval(function(){
+    if(!swPendingReload || swReloading){ clearInterval(swPendingTimer); swPendingTimer = null; return; }
+    if(!swIsBusy()){ clearInterval(swPendingTimer); swPendingTimer = null; swDoReload(); }
+  }, 400);
+}
+function swTryReload(){
+  if(!swPendingReload || swReloading) return;
+  if(swIsBusy()){ swArmPendingTimer(); return; }
+  swDoReload();
+}
+function swCheckUpdate(){
+  const reg = swReg;
+  if(!reg || !navigator.onLine) return;
+  const now = Date.now();
+  if(now - swLastCheck < 2000) return;
+  swLastCheck = now;
+  try {
+    const p = reg.update();
+    if(p && p.catch) p.catch(function(){});
+  } catch(e){}
+}
+function setupSWUpdate(){
+  if(!('serviceWorker' in navigator)) return;
+  if(!(location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) return;
+  swHadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', function(){
+    if(!navigator.serviceWorker.controller) return;
+    if(!swHadController){ swHadController = true; return; } /* 첫 설치의 clients.claim — 새로고침 안 함 */
+    if(swReloading) return;
+    try {
+      const last = Number(sessionStorage.getItem(SW_RELOAD_KEY) || '0');
+      if(last && (Date.now() - last) < 3000) return; /* 무한 새로고침 루프 방지 (직전 새로고침 뒤 3초 안의 중복 controllerchange 무시) */
+    } catch(e){}
+    swPendingReload = true;
+    swTryReload();
+  });
+  const regSW = function(){
+    navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' }).then(function(reg){
+      swReg = reg;
+      swCheckUpdate();
+    }).catch(function(){});
+  };
+  if(document.readyState === 'complete') regSW(); else window.addEventListener('load', regSW);
+  document.addEventListener('visibilitychange', function(){
+    if(document.hidden && swPendingReload){ swTryReload(); return; }
+    swCheckUpdate();
+  });
+  window.addEventListener('focus', swCheckUpdate);
+  window.addEventListener('pageshow', swCheckUpdate);
+  window.addEventListener('online', swCheckUpdate);
+  setInterval(swCheckUpdate, SW_CHECK_MS);
+  /* 작업 중이던 입력·모달이 끝나면 미뤄 둔 새로고침 진행 */
+  document.addEventListener('input', function(){ if(swPendingReload) swTryReload(); });
+  document.addEventListener('focusout', function(){ if(swPendingReload) setTimeout(swTryReload, 0); });
+  document.addEventListener('compositionstart', function(){ swComposing = true; });
+  document.addEventListener('compositionend', function(){ swComposing = false; if(swPendingReload) swTryReload(); });
+}
+/* 자동 새로고침 직후: 쓰던 초안 복원 + 짧은 안내 */
+function swAfterReload(){
+  let updated = false, draft = null;
+  try {
+    updated = sessionStorage.getItem(SW_UPDATED_KEY) === '1';
+    if(updated) sessionStorage.removeItem(SW_UPDATED_KEY);
+    const raw = sessionStorage.getItem(SW_DRAFT_KEY);
+    if(raw){ sessionStorage.removeItem(SW_DRAFT_KEY); draft = JSON.parse(raw); }
+  } catch(e){}
+  const ta = $('#composer-input');
+  if(draft && draft.text && ta && !ta.value){ ta.value = draft.text; autoGrow(ta); }
+  if(updated && typeof toast === 'function'){
+    setTimeout(function(){ toast(draft && draft.text ? '🔄 새 버전으로 업데이트했어요 · 쓰던 글은 그대로 두었어요' : '🔄 새 버전으로 자동 업데이트했어요'); }, 500);
+  }
+}
 function setupPWAInstall(){
   /* 서비스 워커 — HTTPS(또는 localhost)에서만. 등록에 실패해도 앱 동작에는 영향 없음 */
-  if('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')){
-    const regSW = function(){
-      navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(function(){});
-    };
-    if(document.readyState === 'complete') regSW(); else window.addEventListener('load', regSW);
-  }
+  setupSWUpdate();
   /* 브라우저가 설치 창을 띄울 수 있을 때만 상단바에 작은 설치 버튼이 나타난다 */
   const btn = $('#install-app');
   if(!btn) return;
@@ -2798,6 +2926,7 @@ function boot(){
   bindEvents();
   applyTheme();
   renderAll(true);
+  swAfterReload();
   renderBackendBadge();
   const params = new URLSearchParams(location.search);
   const qp = params.get('agent') || params.get('id');

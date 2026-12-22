@@ -5,7 +5,7 @@
 'use strict';
 
 var CACHE_PREFIX = 'yeoreum-ws-';
-var CACHE_NAME = 'yeoreum-ws-v4';
+var CACHE_NAME = 'yeoreum-ws-v5';
 
 /* 오프라인에서도 앱 셸이 열리도록 미리 담아 두는 파일들 (모두 같은 출처) */
 var CORE_ASSETS = [
@@ -93,7 +93,9 @@ self.addEventListener('fetch', function (event) {
   /* 화면 이동(navigation): 네트워크 우선 → 오프라인이면 캐시한 index.html */
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request).then(function (response) {
+      /* GitHub Pages 의 max-age(600초) HTTP 캐시를 건너뛰고 새 HTML 을 받는다 —
+         새 서비스 워커가 활성화된 뒤 자동 새로고침했을 때 옛 화면이 다시 뜨지 않도록. */
+      fetch(request, { cache: 'no-cache' }).then(function (response) {
         if (response && response.status === 200 && response.type === 'basic' && isActiveWorker()) {
           var copy = response.clone();
           caches.open(CACHE_NAME).then(function (cache) {
