@@ -26,6 +26,6 @@
 window.WS_CONFIG = {
   SUPABASE_URL: 'https://pusizqctpsodwwpewhjq.supabase.co',
   SUPABASE_ANON_KEY: 'sb_publishable_0PvZVVL1_oanmusaXIdigg_GL69qNt5',
-  R2_UPLOAD_URL: '',
+  R2_UPLOAD_URL: 'https://yeoreum-ws-r2-upload.jhlee6033.workers.dev',
   R2_PUBLIC_BASE: ''
 };

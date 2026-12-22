@@ -1,7 +1,7 @@
 # 여름이네 작업실 — Cloudflare R2 업로드 Worker 설정 예시
 # 이 파일을 cloudflare/wrangler.toml 로 복사해서 값만 바꾸고 배포하세요.
 #   cd cloudflare
-#   npx wrangler r2 bucket create yeoreum-workspace-media
+#   npx wrangler r2 bucket create yeoreum-ws-media
 #   npx wrangler deploy
 
 name = "yeoreum-ws-r2-upload"
@@ -19,4 +19,4 @@ ALLOWED_ORIGINS = "https://duck-mui1.github.io,http://localhost,http://127.0.0.1
 
 [[r2_buckets]]
 binding = "R2_BUCKET"
-bucket_name = "yeoreum-workspace-media"
+bucket_name = "yeoreum-ws-media"

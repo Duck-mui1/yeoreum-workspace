@@ -1,6 +1,6 @@
 # ☁️ 사진·영상 첨부 — Cloudflare R2 업로드 Worker (5줄 설정)
 
-1. **R2 버킷 만들기** — Cloudflare 대시보드 → R2 Object Storage → Create bucket → 이름 `yeoreum-workspace-media` (무료 10GB · 전송 egress 0원).
+1. **R2 버킷 만들기** — Cloudflare 대시보드 → R2 Object Storage → Create bucket → 이름 `yeoreum-ws-media` (무료 10GB · 전송 egress 0원).
 2. **설정 파일** — 이 폴더의 `wrangler.toml.example` 을 `wrangler.toml` 로 복사(값은 이미 프로젝트에 맞춰져 있어요).
 3. **배포** — `cd cloudflare && npx wrangler login && npx wrangler deploy` → 출력된 주소 `https://yeoreum-ws-r2-upload.<계정>.workers.dev` 복사.
 4. **사이트 설정** — 저장소 `js/config.js` 의 `R2_UPLOAD_URL` 에 그 주소를 넣고 커밋 → 사진·영상 첨부가 바로 켜집니다.

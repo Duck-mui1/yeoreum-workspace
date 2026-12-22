@@ -29,7 +29,7 @@ icons/                  PWA 아이콘 (icon-192 · icon-512 · icon-maskable-512
 Android Chrome · iPhone Safari · PC Chrome/Edge 에서 **홈 화면에 추가 / 앱으로 설치**하면 주소창 없이 standalone 앱으로 열립니다.
 - Android·PC: 주소창 설치 안내, 또는 브라우저가 설치를 지원하면 상단바에 나타나는 ↓ 설치 버튼
 - iPhone: Safari 공유 → **홈 화면에 추가**
-- 서비스 워커(`sw.js`)는 `index.html`·`js/config.js`·`manifest.json`·아이콘(정적 앱 셸)만 캐시하며, Supabase RPC/REST와 Cloudflare R2(다른 출처)는 가로채지도 캐시하지도 않습니다. 캐시 이름(`yeoreum-ws-v3`)을 올리면 구 캐시는 자동 삭제됩니다.
+- 서비스 워커(`sw.js`)는 `index.html`·`js/config.js`·`manifest.json`·아이콘(정적 앱 셸)만 캐시하며, Supabase RPC/REST와 Cloudflare R2(다른 출처)는 가로채지도 캐시하지도 않습니다. 캐시 이름(`yeoreum-ws-v4`)을 올리면 구 캐시는 자동 삭제됩니다.
 
 ### 📎 사진·영상 첨부 (Cloudflare R2)
 - 입력창 왼쪽 **＋** 버튼 · 드래그&드롭 · 클립보드 이미지 붙여넣기로 사진(jpeg·png·webp·gif, 10MB)·영상(mp4·webm·mov, 50MB)을 고르면 작은 미리보기 칩이 생기고, 전송하면 R2 Worker 로 올려 말풍선 안에 사진·영상으로 보입니다.
