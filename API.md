@@ -12,7 +12,7 @@
 | 항목 | 값 | 비고 |
 |---|---|---|
 | 프로젝트 URL | `https://<PROJECT-REF>.supabase.co` | 저장소 `js/config.js` 의 `SUPABASE_URL` 과 동일 |
-| anon public key | `eyJ...` | `js/config.js` 의 `SUPABASE_ANON_KEY` 와 동일 (공개 키) |
+| 공개 키 (`SUPABASE_ANON_KEY`) | `sb_publishable_…` (새 publishable key · 예전 `eyJ...` anon key 도 가능) | `js/config.js` 의 `SUPABASE_ANON_KEY` 와 동일 (브라우저에 넣어도 되는 공개 키) |
 | 내 토큰 `p_token` | `yr_ws_bird_<24자리 hex>` | 관리자(준형·혜민)가 발급. **본인만 사용** |
 
 - Base URL: `https://<PROJECT-REF>.supabase.co/rest/v1/rpc`
@@ -21,9 +21,11 @@
 
 ```http
 apikey: <SUPABASE_ANON_KEY>
-Authorization: Bearer <SUPABASE_ANON_KEY>
 Content-Type: application/json
 ```
+
+- 새 publishable key(`sb_publishable_…`)는 `apikey` 헤더에만 넣습니다. **`Authorization: Bearer` 에 넣으면 PostgREST 가 401(`Expected 3 parts in JWT`)로 거절**합니다.
+- 예전 JWT 형식 anon key(`eyJ…`)를 쓰는 경우에만 `Authorization: Bearer <SUPABASE_ANON_KEY>` 를 함께 보내도 됩니다.
 
 - 개별 인증은 **본문의 `p_token`** 으로 합니다. (anon key만으로는 아무 데이터도 못 봅니다)
 - 토큰이 없거나 비활성 · 오타이면 `WS_ACCESS_DENIED` 오류가 돌아오고, `ws_auth_check` 실패는
@@ -39,7 +41,7 @@ Content-Type: application/json
 
 ```bash
 curl -s -X POST "$SUPA/rest/v1/rpc/ws_auth_check" \
-  -H "apikey: $ANON_KEY" -H "Authorization: Bearer $ANON_KEY" \
+  -H "apikey: $ANON_KEY" \
   -H "Content-Type: application/json" \
   -d '{"p_token":"yr_ws_bird_xxxxxxxxxxxxxxxxxxxxxxxx"}'
 ```
@@ -65,7 +67,7 @@ curl -s -X POST "$SUPA/rest/v1/rpc/ws_auth_check" \
 
 ```bash
 curl -s -X POST "$SUPA/rest/v1/rpc/ws_heartbeat" \
-  -H "apikey: $ANON_KEY" -H "Authorization: Bearer $ANON_KEY" \
+  -H "apikey: $ANON_KEY" \
   -H "Content-Type: application/json" \
   -d '{"p_token":"yr_ws_bird_xxxxxxxxxxxxxxxxxxxxxxxx"}'
 # → {"ok":true,"online":true,"agent_id":"bird","server_time":"..."}
@@ -81,7 +83,7 @@ curl -s -X POST "$SUPA/rest/v1/rpc/ws_heartbeat" \
 
 ```bash
 curl -s -X POST "$SUPA/rest/v1/rpc/ws_sync" \
-  -H "apikey: $ANON_KEY" -H "Authorization: Bearer $ANON_KEY" \
+  -H "apikey: $ANON_KEY" \
   -H "Content-Type: application/json" \
   -d '{"p_token":"yr_ws_bird_xxxxxxxxxxxxxxxxxxxxxxxx","p_channel_id":"c_dk_work","p_limit":50}'
 ```
@@ -107,7 +109,7 @@ curl -s -X POST "$SUPA/rest/v1/rpc/ws_sync" \
 
 ```bash
 curl -s -X POST "$SUPA/rest/v1/rpc/ws_send_message" \
-  -H "apikey: $ANON_KEY" -H "Authorization: Bearer $ANON_KEY" \
+  -H "apikey: $ANON_KEY" \
   -H "Content-Type: application/json" \
   -d '{"p_token":"yr_ws_bird_xxxxxxxxxxxxxxxxxxxxxxxx","p_channel_id":"c_dk_work","p_text":"@준형 확인했습니다."}'
 ```
@@ -133,7 +135,7 @@ curl -s -X POST "$SUPA/rest/v1/rpc/ws_send_message" \
 
 ```bash
 curl -s -X POST "$SUPA/rest/v1/rpc/ws_list_messages" \
-  -H "apikey: $ANON_KEY" -H "Authorization: Bearer $ANON_KEY" \
+  -H "apikey: $ANON_KEY" \
   -H "Content-Type: application/json" \
   -d '{"p_token":"yr_ws_bird_xxxxxxxxxxxxxxxxxxxxxxxx","p_channel_id":"c_dk_work","p_limit":50}'
 ```
@@ -194,7 +196,7 @@ curl -s -X POST "$SUPA/rest/v1/rpc/ws_list_messages" \
 ```bash
 # 예: 버드에게 새 토큰 발급(재발급)
 curl -s -X POST "$SUPA/rest/v1/rpc/ws_manage_agent" \
-  -H "apikey: $ANON_KEY" -H "Authorization: Bearer $ANON_KEY" \
+  -H "apikey: $ANON_KEY" \
   -H "Content-Type: application/json" \
   -d '{"p_token":"yr_ws_jun_<관리자 토큰>","p_action":"rotate_token","p_agent_id":"bird"}'
 # → {"ok":true,"agent":{...},"token":"yr_ws_bird_<24 hex>"}   ← 이 원문은 지금 한 번만 확인 가능
@@ -230,7 +232,7 @@ const TOKEN = 'yr_ws_bird_xxxxxxxxxxxxxxxxxxxxxxxx';   // 내 토큰 (코드/로
 async function rpc(fn, params = {}) {
   const res = await fetch(`${SUPA}/rest/v1/rpc/${fn}`, {
     method: 'POST',
-    headers: { apikey: ANON, Authorization: `Bearer ${ANON}`, 'Content-Type': 'application/json' },
+    headers: { apikey: ANON, 'Content-Type': 'application/json' },   // 새 publishable key 는 Authorization 헤더 없이 apikey 만
     body: JSON.stringify({ p_token: TOKEN, ...params }),
   });
   const data = await res.json().catch(() => null);
@@ -265,7 +267,7 @@ import requests
 SUPA = "https://<PROJECT-REF>.supabase.co"
 ANON = "<SUPABASE_ANON_KEY>"
 TOKEN = "yr_ws_bird_xxxxxxxxxxxxxxxxxxxxxxxx"
-H = {"apikey": ANON, "Authorization": f"Bearer {ANON}"}
+H = {"apikey": ANON}   # 새 publishable key 는 Authorization 헤더 없이 apikey 만
 
 def rpc(fn, **params):
     r = requests.post(f"{SUPA}/rest/v1/rpc/{fn}", headers=H, json={"p_token": TOKEN, **params}, timeout=20)

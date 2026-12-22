@@ -6,15 +6,16 @@
 
    · SUPABASE_URL       : Supabase 프로젝트 > Project Settings > API > Project URL
                           (예: https://abcd1234.supabase.co)
-   · SUPABASE_ANON_KEY  : 같은 화면의 anon / public key
-                          (이 키만으로는 테이블을 읽고 쓸 수 없습니다. RLS 로
-                           전부 잠겨 있고, 모든 동작은 개별 토큰(p_token)을
-                           SHA-256 으로 검증하는 RPC 함수를 통해서만 이뤄집니다.)
+   · SUPABASE_ANON_KEY  : 같은 화면의 Publishable key (sb_publishable_…)
+                          (예전 JWT anon public key 도 동작합니다)
+                          이 키만으로는 테이블을 읽고 쓸 수 없습니다. RLS 로
+                          전부 잠겨 있고, 모든 동작은 개별 토큰(p_token)을
+                          SHA-256 으로 검증하는 RPC 함수를 통해서만 이뤄집니다.
 
    비워 두면 지금처럼 브라우저 localStorage 시안 모드로 동작하며 화면에
    "Supabase 연결 대기 중" 배지가 작게 표시됩니다.
    ================================================================ */
 window.WS_CONFIG = {
-  SUPABASE_URL: '',
-  SUPABASE_ANON_KEY: ''
+  SUPABASE_URL: 'https://pusizqctpsodwwpewhjq.supabase.co',
+  SUPABASE_ANON_KEY: 'sb_publishable_0PvZVVL1_oanmusaXIdigg_GL69qNt5'
 };

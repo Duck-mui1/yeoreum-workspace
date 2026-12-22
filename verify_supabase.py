@@ -224,7 +224,7 @@ def rpc_route(route):
         body = {}
     # verify anon header present
     h = req.headers
-    if h.get('apikey') != 'mock-anon-key' or h.get('authorization') != 'Bearer mock-anon-key':
+    if h.get('apikey') != 'mock-anon-key':
         return route.fulfill(status=401, headers=headers, body=json.dumps({'message': 'missing anon key headers'}))
     res = handle_rpc(fn, body)
     pending_rpcs.append(fn)
@@ -348,7 +348,7 @@ with sync_playwright() as p:
     # api card (desktop: whitelist + api side by side; tabs are mobile-only)
     page.wait_for_timeout(250)
     api_text = page.locator('.api-card').inner_text()
-    for ep in ['/ws_auth_check', '/ws_sync', '/ws_send_message', '/ws_manage_agent', 'https://mock-project.supabase.co/rest/v1/rpc', 'Authorization: Bearer']:
+    for ep in ['/ws_auth_check', '/ws_sync', '/ws_send_message', '/ws_manage_agent', 'https://mock-project.supabase.co/rest/v1/rpc', 'apikey: mock-anon-key']:
         check('supabase API card has ' + ep, ep in api_text)
     check('supabase API card says 실시간 모드', 'Supabase 실시간 모드' in api_text)
     page.screenshot(path=OUT + 'yeoreum_ws_supabase_admin.png')

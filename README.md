@@ -51,14 +51,14 @@ verify.py               Playwright 검증 스크립트 (로컬 시안 모드)
      select public.ws_issue_first_token('jun');
      ```
      출력된 `yr_ws_jun_…` 값을 잘 보관하세요(이후 다시 볼 수 없습니다).
-3. **URL · anon key 전달** — Project Settings → API 의 `Project URL` 과 `anon public` key 를 `js/config.js` 에 붙여넣고 커밋하면
+3. **URL · 공개 키 전달** — Project Settings → API 의 `Project URL` 과 **Publishable key**(`sb_publishable_…`, 예전 `anon public` key 도 가능)를 `js/config.js` 에 붙여넣고 커밋하면
    사이트가 바로 Supabase 실시간 모드로 전환됩니다.
 
 ```js
 // js/config.js
 window.WS_CONFIG = {
   SUPABASE_URL: 'https://<PROJECT-REF>.supabase.co',
-  SUPABASE_ANON_KEY: '<anon public key>'
+  SUPABASE_ANON_KEY: '<publishable key>'
 };
 ```
 
@@ -94,7 +94,7 @@ python3 verify_supabase.py         # Playwright 검증 — Supabase 모드 (RPC 
 
 ## API 요약 (자세한 내용은 [API.md](API.md))
 
-Base: `POST https://<PROJECT-REF>.supabase.co/rest/v1/rpc/<함수>` · 헤더 `apikey` / `Authorization: Bearer <anon key>` · 본문 `p_token`
+Base: `POST https://<PROJECT-REF>.supabase.co/rest/v1/rpc/<함수>` · 헤더 `apikey: <publishable key>`(예전 JWT anon key 는 `Authorization: Bearer` 도 함께) · 본문 `p_token`
 
 | 구분 | 함수 |
 |---|---|

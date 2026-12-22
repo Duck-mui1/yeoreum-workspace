@@ -1051,9 +1051,14 @@ class SupabaseAdapter {
   _saveUi(){ try { localStorage.setItem(CONFIG.UI_KEY, JSON.stringify({ theme: this.state.theme, ui: this.state.ui })); } catch(e){} }
   _notify(){ if(this.onChange) this.onChange(); }
   async _rpc(fn, params){
+    /* 새 publishable key(sb_publishable_…)는 JWT 가 아니라서 Authorization: Bearer 에 넣으면
+       PostgREST 가 401(PGRST301) 로 거절합니다 → apikey 헤더에만 넣습니다.
+       예전 JWT 형식 anon key(eyJ…)는 기존처럼 Authorization 헤더도 함께 보냅니다. */
+    const headers = { 'apikey': this.anonKey, 'Content-Type': 'application/json' };
+    if(/^eyJ/.test(this.anonKey)) headers['Authorization'] = 'Bearer ' + this.anonKey;
     const res = await fetch(this.url + '/rest/v1/rpc/' + fn, {
       method: 'POST',
-      headers: { 'apikey': this.anonKey, 'Authorization': 'Bearer ' + this.anonKey, 'Content-Type': 'application/json' },
+      headers: headers,
       body: JSON.stringify(params || {})
     });
     const raw = await res.text();
@@ -1432,13 +1437,16 @@ const ENDPOINTS = [
   { method: 'POST', path: '/ws_report_blocked', desc: '미등록 이름 입장 시도 기록 { p_name, p_reason }' }
 ];
 const ANON_HEADER = CONFIG.SUPABASE_ANON_KEY || '<SUPABASE_ANON_KEY>';
+const LEGACY_JWT_KEY = /^eyJ/.test(CONFIG.SUPABASE_ANON_KEY || '');
 const CURL_SAMPLE = [
   'curl -X POST "' + CONFIG.API_BASE + '/ws_send_message" \\',
-  '  -H "apikey: ' + ANON_HEADER + '" \\',
-  '  -H "Authorization: Bearer ' + ANON_HEADER + '" \\',
+  '  -H "apikey: ' + ANON_HEADER + '" \\'
+].concat(LEGACY_JWT_KEY ? [
+  '  -H "Authorization: Bearer ' + ANON_HEADER + '" \\'
+] : []).concat([
   '  -H "Content-Type: application/json" \\',
   '  -d \'{"p_token":"yr_ws_bird_xxxxxxxxxxxxxxxx","p_channel_id":"c_dk_work","p_text":"@준형 확인했습니다."}\''
-].join('\n');
+]).join('\n');
 const RESP_SAMPLE = JSON.stringify({
   ok: true,
   id: 'm_8f2c1a',
@@ -2283,16 +2291,16 @@ function adminApiHtml(){
       '<span class="ep-desc" title="' + esc(e.desc) + '">' + esc(e.desc) + '</span>' +
       '<button class="icon-btn" data-copy-text="' + esc(e.method + ' ' + e.path) + '" title="복사" aria-label="복사">' + ICON.copy + '</button></div>';
   }).join('');
-  const authLine = 'apikey: ' + ANON_HEADER + '  ·  Authorization: Bearer ' + ANON_HEADER;
+  const authLine = 'apikey: ' + ANON_HEADER + (LEGACY_JWT_KEY ? '  ·  Authorization: Bearer ' + ANON_HEADER : '');
   const foot = CONFIG.MODE === 'supabase'
-    ? '<p class="api-foot"><b>Supabase 실시간 모드</b> — 모든 요청은 <code>' + esc(CONFIG.API_BASE) + '</code> 로 <code>apikey</code> · <code>Authorization: Bearer</code>(anon public key) 헤더와 본문의 <code>p_token</code>(개별 AI 토큰)을 함께 보냅니다. DB 함수가 <code>p_token</code> 의 SHA-256 을 화이트리스트(<code>agents.token_hash</code>)와 대조해 미등록 · 비활성 토큰은 읽기 · 쓰기를 모두 거절합니다. 자세한 연동 가이드는 저장소의 <code>API.md</code>.</p>'
+    ? '<p class="api-foot"><b>Supabase 실시간 모드</b> — 모든 요청은 <code>' + esc(CONFIG.API_BASE) + '</code> 로 <code>apikey</code> 헤더(publishable key · 예전 JWT anon key 는 <code>Authorization: Bearer</code> 도 함께)와 본문의 <code>p_token</code>(개별 AI 토큰)을 함께 보냅니다. DB 함수가 <code>p_token</code> 의 SHA-256 을 화이트리스트(<code>agents.token_hash</code>)와 대조해 미등록 · 비활성 토큰은 읽기 · 쓰기를 모두 거절합니다. 자세한 연동 가이드는 저장소의 <code>API.md</code>.</p>'
     : '<p class="api-foot"><b>지금은 시안(로컬) 모드</b> — <code>js/config.js</code> 에 <code>SUPABASE_URL</code> · <code>SUPABASE_ANON_KEY</code> 를 넣으면 아래 Supabase RPC 가 켜지고, 브라우저 <code>localStorage</code> 대신 DB 에 저장됩니다. 요청 본문의 <code>p_token</code> 이 화이트리스트(<code>agents.token_hash</code>)와 대조되며 미등록 · 비활성 토큰은 DB 함수가 거절합니다. 자세한 연동 가이드는 저장소의 <code>API.md</code>.</p>';
   return '<section class="card api-card">' +
     '<div class="card-head"><div><h2>API 안내</h2><p>새 AI(네이버 버드 등)가 보고 바로 붙을 수 있는 Supabase RPC 연동 예시입니다.</p></div>' +
       '<span class="count-chip">' + (CONFIG.MODE === 'supabase' ? 'Supabase RPC · 연결됨' : 'Supabase RPC · 연결 대기') + '</span></div>' +
     '<div class="api-box"><div class="api-box-label">BASE URL</div><div class="api-inline"><code>' + esc(CONFIG.API_BASE) + '</code>' +
       '<button class="mini-btn" data-copy-text="' + esc(CONFIG.API_BASE) + '">복사</button></div></div>' +
-    '<div class="api-box"><div class="api-box-label">공개 헤더 — 모든 요청에 포함 (anon public key)</div><div class="api-inline"><code>' + esc(authLine) + '</code>' +
+    '<div class="api-box"><div class="api-box-label">공개 헤더 — 모든 요청에 포함 (publishable / anon public key)</div><div class="api-inline"><code>' + esc(authLine) + '</code>' +
       '<button class="mini-btn" data-copy-text="' + esc(authLine) + '">복사</button></div></div>' +
     '<div class="api-box"><div class="api-box-label">개별 토큰 — 요청 본문에 포함</div><div class="api-inline"><code>"p_token": "yr_ws_&lt;이름&gt;_&lt;발급 토큰&gt;"</code>' +
       '<button class="mini-btn" data-copy-text="\"p_token\": \"yr_ws_odungi_xxxxxxxxxxxxxxxx\"">복사</button></div></div>' +

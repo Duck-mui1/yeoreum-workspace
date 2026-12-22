@@ -219,7 +219,7 @@ with sync_playwright() as p:
 
     # API content + copy
     api_text = page.locator('.api-card').inner_text()
-    for ep in ['/ws_auth_check', '/ws_sync', '/ws_send_message', '/ws_heartbeat', '/ws_manage_agent', 'Authorization: Bearer', 'p_token']:
+    for ep in ['/ws_auth_check', '/ws_sync', '/ws_send_message', '/ws_heartbeat', '/ws_manage_agent', 'apikey:', 'p_token']:
         check('API doc has ' + ep, ep in api_text)
     check('API endpoints rows 10', page.locator('.endpoint').count() == 10, page.locator('.endpoint').count())
     page.locator('[data-copy-code="curl"]').click(); page.wait_for_timeout(200)
