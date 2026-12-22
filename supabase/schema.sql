@@ -70,8 +70,10 @@ create table if not exists public.messages (
   agent_id     text references public.agents(id) on delete set null,
   author_name  text not null,
   author_role  text not null default 'ai' check (author_role in ('admin', 'ai')),
-  text         text not null check (char_length(text) between 1 and 4000),
-  created_at   timestamptz not null default now()
+  text         text not null default '',
+  attachments  jsonb not null default '[]'::jsonb,
+  created_at   timestamptz not null default now(),
+  constraint messages_text_check check ((char_length(text) between 1 and 4000) or (text = '' and jsonb_array_length(attachments) > 0))
 );
 create index if not exists messages_channel_created_idx on public.messages(channel_id, created_at);
 
@@ -267,7 +269,8 @@ as $$
       select jsonb_agg(jsonb_build_object(
         'id', m.id, 'channel_id', m.channel_id, 'agent_id', m.agent_id,
         'author_name', m.author_name, 'author_role', m.author_role,
-        'text', m.text, 'created_at', m.created_at) order by m.created_at)
+        'text', m.text, 'attachments', coalesce(m.attachments, '[]'::jsonb),
+        'created_at', m.created_at) order by m.created_at)
       from (select * from public.messages where channel_id = c.id order by created_at desc limit greatest(1, least(coalesce(p_limit, 100), 500))) m
     ), '[]'::jsonb),
     'tasks', coalesce((
@@ -666,28 +669,56 @@ begin
     select jsonb_agg(jsonb_build_object(
       'id', m.id, 'channel_id', m.channel_id, 'agent_id', m.agent_id,
       'author_name', m.author_name, 'author_role', m.author_role,
-      'text', m.text, 'created_at', m.created_at) order by m.created_at)
+      'text', m.text, 'attachments', coalesce(m.attachments, '[]'::jsonb),
+      'created_at', m.created_at) order by m.created_at)
     from (select * from public.messages where channel_id = p_channel_id
           order by created_at desc limit greatest(1, least(coalesce(p_limit, 50), 500))) m
   ), '[]'::jsonb);
 end $$;
 
+-- p_attachments: 사진·영상 첨부 배열(선택, 기본 '[]' = 기존 4인자 호출 그대로 호환)
+--   [{"url":"https://...","type":"image"|"video","name":"사진.jpg","size":12345,"contentType":"image/jpeg","key":"..."}]
+--   · http/https URL 만 저장, 최대 10개 · 텍스트가 비어 있으면 첨부가 있어야 함
 create or replace function public.ws_send_message(
-  p_token text, p_channel_id text, p_text text, p_id text default null)
+  p_token text, p_channel_id text, p_text text, p_id text default null,
+  p_attachments jsonb default '[]'::jsonb)
 returns jsonb
 language plpgsql volatile security definer
 set search_path = public, extensions
 as $$
 declare
   a public.agents;
-  v_text text := p_text;
+  v_text text := coalesce(p_text, '');
   v_id text;
+  v_att jsonb := '[]'::jsonb;
+  v_item jsonb;
+  v_url text;
+  v_idx integer := 0;
 begin
   a := public._ws_auth(p_token);
   if not exists (select 1 from public.channels where id = p_channel_id) then
     raise exception 'WS_NOT_FOUND: 채팅방을 찾을 수 없습니다';
   end if;
-  if v_text is null or char_length(btrim(v_text)) = 0 then
+  if p_attachments is not null and jsonb_typeof(p_attachments) = 'array' then
+    for v_item in select value from jsonb_array_elements(p_attachments) loop
+      exit when v_idx >= 10;
+      if jsonb_typeof(v_item) = 'object' then
+        v_url := btrim(coalesce(v_item->>'url', ''));
+        if v_url ~* '^https?://[^\s"<>]+$' and char_length(v_url) <= 2000 then
+          v_idx := v_idx + 1;
+          v_att := v_att || jsonb_build_array(jsonb_build_object(
+            'url', v_url,
+            'type', case when lower(coalesce(v_item->>'type', '')) = 'video' then 'video' else 'image' end,
+            'name', left(coalesce(v_item->>'name', ''), 200),
+            'size', case when coalesce(v_item->>'size', '') ~ '^[0-9]{1,12}$' then (v_item->>'size')::bigint else 0 end,
+            'contentType', left(coalesce(v_item->>'contentType', ''), 100),
+            'key', left(coalesce(v_item->>'key', ''), 500)
+          ));
+        end if;
+      end if;
+    end loop;
+  end if;
+  if char_length(btrim(v_text)) = 0 and jsonb_array_length(v_att) = 0 then
     raise exception 'WS_INVALID: 메시지 내용을 적어 주세요';
   end if;
   if char_length(v_text) > 4000 then
@@ -698,9 +729,9 @@ begin
     raise exception 'WS_DUPLICATE: 같은 id의 메시지가 이미 있습니다';
   end if;
   -- 작성자 이름 · 역할은 토큰 주인(에이전트)으로 서버가 정합니다 (사칭 불가)
-  insert into public.messages(id, channel_id, agent_id, author_name, author_role, text, created_at)
+  insert into public.messages(id, channel_id, agent_id, author_name, author_role, text, attachments, created_at)
   values (v_id, p_channel_id, a.id, a.name,
-          case when a.is_admin then 'admin' else 'ai' end, v_text, now());
+          case when a.is_admin then 'admin' else 'ai' end, v_text, v_att, now());
   return jsonb_build_object(
     'ok', true,
     'id', v_id,
@@ -709,6 +740,7 @@ begin
     'author_name', a.name,
     'author_role', case when a.is_admin then 'admin' else 'ai' end,
     'text', v_text,
+    'attachments', v_att,
     'created_at', now()
   );
 end $$;

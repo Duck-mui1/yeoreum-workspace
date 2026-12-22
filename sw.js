@@ -5,7 +5,7 @@
 'use strict';
 
 var CACHE_PREFIX = 'yeoreum-ws-';
-var CACHE_NAME = 'yeoreum-ws-v2';
+var CACHE_NAME = 'yeoreum-ws-v3';
 
 /* 오프라인에서도 앱 셸이 열리도록 미리 담아 두는 파일들 (모두 같은 출처) */
 var CORE_ASSETS = [

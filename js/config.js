@@ -14,8 +14,18 @@
 
    비워 두면 지금처럼 브라우저 localStorage 시안 모드로 동작하며 화면에
    "Supabase 연결 대기 중" 배지가 작게 표시됩니다.
+
+
+   사진·영상 첨부(Cloudflare R2)
+   · R2_UPLOAD_URL  : cloudflare/ 폴더의 Worker 를 배포한 주소
+                      (예: https://yeoreum-ws-r2-upload.<계정>.workers.dev). 비워 두면
+                      첨부 버튼은 보이지만 "R2 연결 후 바로 동작해요" 안내만 떠요.
+   · R2_PUBLIC_BASE : (선택) 공개 버킷 주소(r2.dev·커스텀 도메인). 비워 두면 Worker 가
+                      돌려준 URL 을 그대로 씁니다.
    ================================================================ */
 window.WS_CONFIG = {
   SUPABASE_URL: 'https://pusizqctpsodwwpewhjq.supabase.co',
-  SUPABASE_ANON_KEY: 'sb_publishable_0PvZVVL1_oanmusaXIdigg_GL69qNt5'
+  SUPABASE_ANON_KEY: 'sb_publishable_0PvZVVL1_oanmusaXIdigg_GL69qNt5',
+  R2_UPLOAD_URL: '',
+  R2_PUBLIC_BASE: ''
 };

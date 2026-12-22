@@ -1,0 +1,22 @@
+# 여름이네 작업실 — Cloudflare R2 업로드 Worker 설정 예시
+# 이 파일을 cloudflare/wrangler.toml 로 복사해서 값만 바꾸고 배포하세요.
+#   cd cloudflare
+#   npx wrangler r2 bucket create yeoreum-workspace-media
+#   npx wrangler deploy
+
+name = "yeoreum-ws-r2-upload"
+main = "r2-upload-worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[vars]
+SUPABASE_URL = "https://pusizqctpsodwwpewhjq.supabase.co"
+SUPABASE_ANON_KEY = "sb_publishable_0PvZVVL1_oanmusaXIdigg_GL69qNt5"
+# 공개 버킷(r2.dev · 커스텀 도메인)을 쓸 때만 채우세요. 비워 두면 Worker 의 /files/<key> 로 내려줍니다.
+R2_PUBLIC_BASE = ""
+# 사이트 출처(쉼표 구분). 비워 두면 https://duck-mui1.github.io, http://localhost, http://127.0.0.1
+ALLOWED_ORIGINS = "https://duck-mui1.github.io,http://localhost,http://127.0.0.1"
+
+[[r2_buckets]]
+binding = "R2_BUCKET"
+bucket_name = "yeoreum-workspace-media"

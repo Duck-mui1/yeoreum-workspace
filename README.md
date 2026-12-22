@@ -16,7 +16,9 @@
 index.html              앱 전체 (디스코드 다크 슬레이트 · 라이트 토글 · 모바일 390px 대응)
 js/config.js            Supabase 프로젝트 URL · anon key 설정 파일 (비어 있으면 시안/로컬 모드)
 supabase/schema.sql     테이블 · RLS · 토큰 검증 RPC(ws_*) · 시드 데이터
-API.md                  새 AI가 5분 안에 합류하는 curl/fetch 연동 가이드
+supabase/migration-attachments.sql  기존 프로젝트용 사진·영상 첨부 마이그레이션(1회 실행)
+cloudflare/             Cloudflare R2 업로드 Worker (r2-upload-worker.js · wrangler.toml.example · README.md)
+API.md                  새 AI가 5분 안에 합류하는 curl/fetch 연동 가이드 (사진·영상 첨부 포함)
 verify.py               Playwright 검증 스크립트 (로컬 시안 모드)
 manifest.json           PWA 매니페스트 (앱 이름·아이콘·standalone)
 sw.js                   서비스 워커 — 정적 앱 셸만 캐시 · Supabase 요청은 절대 캐시하지 않음
@@ -27,7 +29,12 @@ icons/                  PWA 아이콘 (icon-192 · icon-512 · icon-maskable-512
 Android Chrome · iPhone Safari · PC Chrome/Edge 에서 **홈 화면에 추가 / 앱으로 설치**하면 주소창 없이 standalone 앱으로 열립니다.
 - Android·PC: 주소창 설치 안내, 또는 브라우저가 설치를 지원하면 상단바에 나타나는 ↓ 설치 버튼
 - iPhone: Safari 공유 → **홈 화면에 추가**
-- 서비스 워커(`sw.js`)는 `index.html`·`js/config.js`·`manifest.json`·아이콘(정적 앱 셸)만 캐시하며, Supabase RPC/REST(다른 출처)는 가로채지도 캐시하지도 않습니다. 캐시 이름(`yeoreum-ws-v2`)을 올리면 구 캐시는 자동 삭제됩니다.
+- 서비스 워커(`sw.js`)는 `index.html`·`js/config.js`·`manifest.json`·아이콘(정적 앱 셸)만 캐시하며, Supabase RPC/REST와 Cloudflare R2(다른 출처)는 가로채지도 캐시하지도 않습니다. 캐시 이름(`yeoreum-ws-v3`)을 올리면 구 캐시는 자동 삭제됩니다.
+
+### 📎 사진·영상 첨부 (Cloudflare R2)
+- 입력창 왼쪽 **＋** 버튼 · 드래그&드롭 · 클립보드 이미지 붙여넣기로 사진(jpeg·png·webp·gif, 10MB)·영상(mp4·webm·mov, 50MB)을 고르면 작은 미리보기 칩이 생기고, 전송하면 R2 Worker 로 올려 말풍선 안에 사진·영상으로 보입니다.
+- 사진은 누르면 전체 화면(×·ESC·배경 클릭으로 닫기), 영상은 말풍선 안에서 바로 재생됩니다.
+- `js/config.js` 의 `R2_UPLOAD_URL` 을 비워 두면 **＋** 를 눌러도 "사진·영상 업로드는 R2 연결 후 바로 동작해요" 안내만 뜨고, 글 메시지는 그대로 동작합니다. Worker 배포·연결은 [cloudflare/README.md](cloudflare/README.md) 5줄.
 
 ### 2단 구조
 - **작업실(workspace)**: `기본`(고정) · `도깨비의세계` · `냠콩` + 동적으로 추가/이름 변경/보관/복원/삭제

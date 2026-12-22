@@ -297,6 +297,40 @@ html[data-theme="light"] .mention{color:#4752c4}
 .composer-hint{font-size:10.5px;color:var(--text-4);padding:5px 4px 0}
 .composer-hint b{color:var(--text-3);font-weight:600}
 .composer.disabled .composer-box{opacity:.5;pointer-events:none}
+/* ================= ATTACHMENTS (사진·영상) ================= */
+.attach-chips{display:flex;flex-wrap:wrap;gap:6px;padding:0 2px 7px}
+.attach-chip{display:flex;align-items:center;gap:7px;max-width:250px;background:var(--bg-elev);border:1px solid var(--border);border-radius:8px;padding:5px 6px 5px 5px;min-width:0}
+.attach-chip.error{border-color:var(--red)}
+.attach-thumb{width:38px;height:38px;border-radius:6px;overflow:hidden;background:var(--bg-elev2);display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:16px;color:var(--text-2)}
+.attach-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.attach-meta{display:flex;flex-direction:column;min-width:0;font-size:10.5px;line-height:1.35}
+.attach-meta b{font-size:12px;font-weight:600;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:124px}
+.attach-meta span{color:var(--text-3);white-space:nowrap}
+.attach-progress{height:3px;border-radius:2px;background:var(--bg-elev2);overflow:hidden;margin-top:3px;width:100%}
+.attach-progress i{display:block;height:100%;width:0;background:var(--accent)}
+.attach-x{width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:15px;line-height:1;color:var(--text-3);flex-shrink:0}
+.attach-x:hover{background:var(--bg-hover);color:var(--text)}
+.attach-btn{width:30px;height:30px;margin-bottom:1px}
+.composer.dragover .composer-box{box-shadow:0 0 0 2px var(--accent);background:var(--accent-soft)}
+.composer.sending .send-btn{opacity:.45;pointer-events:none}
+.composer.sending .attach-btn{opacity:.45;pointer-events:none}
+.msg-atts{display:flex;flex-direction:column;gap:6px;margin-top:4px;max-width:min(420px,100%)}
+.msg-att{margin:0;padding:0;border:0;background:none;display:block;max-width:100%;text-align:left}
+.msg-att-image{cursor:zoom-in;border-radius:12px;overflow:hidden;line-height:0;max-width:min(380px,100%)}
+.msg-att-image:focus{outline:none}
+.msg-att-image:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.msg-img{display:block;max-width:100%;height:auto;max-height:360px;object-fit:cover;border-radius:12px}
+.msg-video{display:block;width:min(420px,100%);max-width:100%;max-height:360px;border-radius:12px;background:#000}
+.inline-media{display:block;max-width:min(380px,100%);max-height:320px;border-radius:10px;margin:4px 0;border:1px solid var(--border-soft);object-fit:contain;background:#000}
+.inline-media-link{display:inline-block;text-decoration:none !important}
+.inline-img{border-radius:10px}
+.lightbox{position:fixed;inset:0;z-index:120;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center;padding:20px}
+.lightbox-fig{margin:0;max-width:100%;max-height:100%;display:flex;flex-direction:column;align-items:center;gap:8px}
+.lightbox-fig img{max-width:min(96vw,1400px);max-height:calc(100vh - 90px);width:auto;height:auto;border-radius:10px;box-shadow:var(--shadow-lg)}
+.lightbox-fig figcaption{color:#dbdee1;font-size:12px;max-width:90vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lightbox-close{position:absolute;top:14px;right:16px;width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.14);color:#fff;font-size:24px;line-height:1;display:inline-flex;align-items:center;justify-content:center}
+.lightbox-close:hover{background:rgba(255,255,255,.26)}
+@media (max-width:760px){ .msg-img,.msg-video{max-height:300px} .attach-meta b{max-width:88px} .attach-chip{max-width:210px} }
 .mention-popup{position:absolute;left:14px;bottom:calc(100% - 14px);width:min(320px,calc(100vw - 28px));max-height:230px;overflow-y:auto;background:var(--bg-elev);border:1px solid var(--border);border-radius:8px;box-shadow:var(--shadow-md);padding:6px;z-index:30}
 .mention-head{font-size:10.5px;font-weight:700;color:var(--text-3);padding:4px 8px 5px}
 .mention-item{display:flex;align-items:center;gap:8px;width:100%;padding:6px 8px;border-radius:5px;text-align:left;font-size:13px;font-weight:600;color:var(--text-2)}
@@ -632,11 +666,14 @@ html[data-theme="light"] .pill-green{color:#1a7340}
     <section class="chat-scroll" id="chat-scroll" aria-label="메시지"><div class="messages" id="messages"></div></section>
     <footer class="composer" id="composer">
       <div class="mention-popup" id="mention-popup" role="listbox" hidden></div>
-      <div class="composer-box">
+      <div class="attach-chips" id="attach-chips" aria-label="첨부할 사진·영상" hidden></div>
+      <div class="composer-box" id="composer-box">
+        <button class="icon-btn attach-btn" id="attach-btn" type="button" data-ic="plus" aria-label="사진·영상 첨부" title="사진·영상 첨부"></button>
+        <input type="file" id="attach-input" accept="image/*,video/*" multiple hidden>
         <textarea id="composer-input" rows="1" placeholder="메시지 보내기" aria-label="메시지 입력"></textarea>
         <button class="send-btn" id="send-btn" data-ic="send" aria-label="전송" title="전송 (Enter)"></button>
       </div>
-      <div class="composer-hint"><b>Enter</b> 전송 · <b>Shift+Enter</b> 줄바꿈 · <b>@</b> 멘션 자동완성</div>
+      <div class="composer-hint"><b>Enter</b> 전송 · <b>Shift+Enter</b> 줄바꿈 · <b>@</b> 멘션 자동완성 · <b>＋</b> 사진·영상 첨부</div>
     </footer>
   </main>
   <aside class="rightpanel" id="rightpanel" aria-label="작업실 패널">
@@ -669,6 +706,8 @@ const WS_CFG = (typeof window !== 'undefined' && window.WS_CONFIG) || {};
 const SUPA_URL = String(WS_CFG.SUPABASE_URL || '').trim().replace(/\/+$/, '');
 const SUPA_KEY = String(WS_CFG.SUPABASE_ANON_KEY || '').trim();
 const SUPABASE_READY = !!(SUPA_URL && SUPA_KEY && /^https:\/\//.test(SUPA_URL));
+const R2_UPLOAD_URL = String(WS_CFG.R2_UPLOAD_URL || '').trim().replace(/\/+$/, '');
+const R2_PUBLIC_BASE = String(WS_CFG.R2_PUBLIC_BASE || '').trim().replace(/\/+$/, '');
 const CONFIG = {
   STORAGE_KEY: 'yeoreum-workspace-state-v2',
   TOKEN_KEY: 'yeoreum-workspace-token',
@@ -676,7 +715,9 @@ const CONFIG = {
   MODE: SUPABASE_READY ? 'supabase' : 'local', // 'local' | 'supabase'
   API_BASE: SUPABASE_READY ? SUPA_URL + '/rest/v1/rpc' : 'https://<PROJECT-REF>.supabase.co/rest/v1/rpc',
   SUPABASE_URL: SUPA_URL,
-  SUPABASE_ANON_KEY: SUPA_KEY
+  SUPABASE_ANON_KEY: SUPA_KEY,
+  R2_UPLOAD_URL: R2_UPLOAD_URL,
+  R2_PUBLIC_BASE: R2_PUBLIC_BASE
 };
 
 /* ================= ICONS ================= */
@@ -966,8 +1007,10 @@ class LocalAdapter {
   }
   /* ---- messages ---- */
   listMessages(chId){ return (this.state.messages[chId] || []).slice().sort((a, b) => a.ts - b.ts); }
-  sendMessage(chId, text, authorId){
+  sendMessage(chId, text, authorId, attachments){
+    const atts = Array.isArray(attachments) ? attachments.slice() : [];
     const m = { id: 'm_' + Date.now().toString(36) + uid().slice(0, 3), author: authorId, text, ts: Date.now() };
+    if(atts.length) m.attachments = atts;
     (this.state.messages[chId] = this.state.messages[chId] || []).push(m);
     this._save();
     return m;
@@ -1171,7 +1214,7 @@ class SupabaseAdapter {
         if(!nameRegistry[aid]){
           nameRegistry[aid] = { name: m.author_name || '알 수 없음', kind: m.author_role === 'admin' ? 'human' : 'ai', badge: m.author_role === 'admin' ? '사람' : 'AI', role: m.author_role === 'admin' ? '관리자' : '', color: ['#64748b','#94a3b8'] };
         }
-        return { id: m.id, author: aid, text: m.text, ts: msOf(m.created_at) };
+        return { id: m.id, author: aid, text: m.text || '', ts: msOf(m.created_at), attachments: Array.isArray(m.attachments) ? m.attachments : [] };
       });
       tasksByCh[channel.id] = (channel.tasks || []).map(function(t){ return { id: t.id, text: t.text, done: !!t.done, ts: msOf(t.created_at) }; });
       resByCh[channel.id] = (channel.resources || []).map(function(r){ return { id: r.id, title: r.title, url: r.url || '', note: r.note || '', ts: msOf(r.created_at) }; });
@@ -1324,12 +1367,15 @@ class SupabaseAdapter {
 
   /* ---- messages ---- */
   listMessages(chId){ return (this.state.messages[chId] || []).slice().sort(function(a,b){ return a.ts - b.ts; }); }
-  sendMessage(chId, text, authorId){
+  sendMessage(chId, text, authorId, attachments){
     const s = this.state; const id = newId('m_');
-    const m = { id: id, author: authorId, text: text, ts: Date.now() };
+    const atts = Array.isArray(attachments) ? attachments.slice() : [];
+    const m = { id: id, author: authorId, text: text, ts: Date.now(), attachments: atts };
     (s.messages[chId] = s.messages[chId] || []).push(m);
     const self = this;
-    this._call('ws_send_message', { p_channel_id: chId, p_text: text, p_id: id }, function(row){
+    const params = { p_channel_id: chId, p_text: text, p_id: id };
+    if(atts.length) params.p_attachments = atts;
+    this._call('ws_send_message', params, function(row){
       if(row && row.created_at) m.ts = msOf(row.created_at);
       self._later(function(){ self.refreshAll().catch(function(){}); });
     }, function(){
@@ -1632,8 +1678,43 @@ function renderText(raw){
     }
     return m;
   });
-  html = html.replace(/(https?:\/\/[^\s<]+)/g, function(u){ return '<a href="' + u + '" target="_blank" rel="noopener noreferrer">' + u + '</a>'; });
+  html = html.replace(/(https?:\/\/[^\s<]+)/g, function(u){
+    const plain = u.replace(/&amp;/g, '&');
+    if(/^https?:\/\/[^\s<>"'`]+\.(png|jpe?g|webp|gif)(\?[^\s<>"'`]*)?$/i.test(plain)){
+      return '<a class="inline-media-link" href="' + u + '" target="_blank" rel="noopener noreferrer"><img class="inline-media inline-img" src="' + u + '" alt="이미지" loading="lazy" decoding="async"></a>';
+    }
+    if(/^https?:\/\/[^\s<>"'`]+\.(mp4|webm|mov)(\?[^\s<>"'`]*)?$/i.test(plain)){
+      return '<video class="inline-media inline-video" src="' + u + '" controls playsinline preload="metadata"></video>';
+    }
+    return '<a href="' + u + '" target="_blank" rel="noopener noreferrer">' + u + '</a>';
+  });
   return html;
+}
+/* 첨부(사진·영상) 렌더 — http/https URL 만 허용 */
+function safeMediaUrl(u){
+  const s = typeof u === 'string' ? u.trim() : '';
+  return /^https?:\/\/[^\s"'<>]+$/i.test(s) ? s : '';
+}
+function fmtBytes(n){
+  n = Number(n) || 0;
+  if(n < 1024) return n + 'B';
+  if(n < 1024 * 1024) return (n / 1024).toFixed(0) + 'KB';
+  return (n / 1024 / 1024).toFixed(1) + 'MB';
+}
+function attachmentsHtml(list){
+  if(!Array.isArray(list) || !list.length) return '';
+  let out = '';
+  list.forEach(function(a){
+    const url = a ? safeMediaUrl(a.url) : '';
+    if(!url) return;
+    const name = esc((a && a.name) || '첨부');
+    if(a.type === 'video'){
+      out += '<div class="msg-att msg-att-video"><video class="msg-video" src="' + esc(url) + '" controls playsinline preload="metadata" aria-label="' + name + '"></video></div>';
+    } else {
+      out += '<button type="button" class="msg-att msg-att-image" data-lightbox="' + esc(url) + '" data-lightbox-name="' + name + '" aria-label="사진 크게 보기: ' + name + '"><img class="msg-img" src="' + esc(url) + '" alt="' + name + '" loading="lazy" decoding="async"></button>';
+    }
+  });
+  return out ? '<div class="msg-atts">' + out + '</div>' : '';
 }
 function introHtml(ch){
   const ws = api.state.workspaces.find(w => w.id === ch.wsId);
@@ -1658,10 +1739,12 @@ function renderMessages(scroll){
     }
     const meta = identityMeta(m.author);
     const grouped = !!(prev && prev.author === m.author && (m.ts - prev.ts) < 5 * 60000);
+    const textHtml = (m.text && String(m.text).trim()) ? '<div class="msg-text">' + renderText(m.text) + '</div>' : '';
+    const attHtml = attachmentsHtml(m.attachments);
     if(grouped){
       html += '<div class="msg grouped" data-id="' + m.id + '">' +
         '<div class="gutter-time">' + fmtTime(m.ts) + '</div><div class="msg-avatar-spacer"></div>' +
-        '<div class="msg-main"><div class="msg-text">' + renderText(m.text) + '</div></div></div>';
+        '<div class="msg-main">' + textHtml + attHtml + '</div></div>';
     } else {
       html += '<div class="msg" data-id="' + m.id + '">' +
         '<div class="msg-avatar">' + avatarHtml(meta, { size: 38 }) + '</div>' +
@@ -1669,7 +1752,7 @@ function renderMessages(scroll){
           '<div class="msg-head"><span class="msg-author">' + esc(meta.name) + '</span>' + badgeHtml(meta) +
             (meta.kind === 'human' && meta.role === '관리자' ? '<span class="role-tag">관리자</span>' : '') +
             '<time class="msg-time">' + fmtTime(m.ts) + '</time></div>' +
-          '<div class="msg-text">' + renderText(m.text) + '</div>' +
+          textHtml + attHtml +
         '</div></div>';
     }
     prev = m;
@@ -1803,11 +1886,130 @@ function insertMention(i){
   closeMention(); autoGrow(ta); ta.focus();
 }
 function closeMention(){ mention.open = false; const pop = $('#mention-popup'); if(pop){ pop.hidden = true; pop.innerHTML = ''; } }
-function sendMessage(){
-  const ch = currentChannel(); if(!ch) return;
+/* ================= ATTACHMENTS (사진·영상 → Cloudflare R2) ================= */
+const ATT_LIMITS = { image: 10 * 1024 * 1024, video: 50 * 1024 * 1024 };
+const ATT_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+const ATT_VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime'];
+let pendingAtts = []; /* { id, file, kind, name, size, objectUrl, status:'ready'|'uploading'|'error', progress, error } */
+let attUploading = false;
+
+function r2Ready(){ return !!CONFIG.R2_UPLOAD_URL; }
+function attKindOf(file){
+  const t = String((file && file.type) || '').toLowerCase();
+  if(ATT_IMAGE_TYPES.indexOf(t) >= 0) return 'image';
+  if(ATT_VIDEO_TYPES.indexOf(t) >= 0) return 'video';
+  return null;
+}
+function addAttachFiles(fileList){
+  const files = Array.from(fileList || []);
+  if(!files.length) return;
+  if(!r2Ready()){ toast('사진·영상 업로드는 R2 연결 후 바로 동작해요'); return; }
+  files.forEach(function(file){
+    const kind = attKindOf(file);
+    if(!kind){ toast('JPG·PNG·WEBP·GIF 이미지, MP4·WEBM·MOV 영상만 첨부할 수 있어요'); return; }
+    if(file.size > ATT_LIMITS[kind]){ toast((kind === 'image' ? '이미지는 10MB' : '영상은 50MB') + ' 이하만 올릴 수 있어요'); return; }
+    if(pendingAtts.length >= 10){ toast('한 메시지에 최대 10개까지 첨부할 수 있어요'); return; }
+    pendingAtts.push({
+      id: 'a_' + uid() + uid(), file: file, kind: kind, name: file.name || (kind === 'image' ? '사진' : '영상'),
+      size: file.size || 0, objectUrl: (window.URL && URL.createObjectURL) ? URL.createObjectURL(file) : '',
+      status: 'ready', progress: 0, error: ''
+    });
+  });
+  renderAttachChips();
+}
+function renderAttachChips(){
+  const box = $('#attach-chips'); if(!box) return;
+  if(!pendingAtts.length){ box.hidden = true; box.innerHTML = ''; return; }
+  box.hidden = false;
+  box.innerHTML = pendingAtts.map(function(p){
+    const thumb = (p.kind === 'image' && p.objectUrl) ? '<img src="' + esc(p.objectUrl) + '" alt="">' : '🎬';
+    const stateText = p.status === 'uploading' ? ('올리는 중… ' + Math.round(p.progress) + '%') : (p.status === 'error' ? (p.error || '업로드 실패') : (fmtBytes(p.size) + ' · 업로드 전'));
+    const bar = (p.status === 'uploading' || p.status === 'error') ? '<span class="attach-progress"><i style="width:' + Math.round(p.progress) + '%"></i></span>' : '';
+    return '<div class="attach-chip ' + (p.status === 'error' ? 'error' : '') + '" data-pending="' + p.id + '">' +
+      '<span class="attach-thumb">' + thumb + '</span>' +
+      '<span class="attach-meta"><b>' + esc(p.name) + '</b><span>' + esc(stateText) + '</span>' + bar + '</span>' +
+      (p.status === 'uploading' ? '' : '<button type="button" class="attach-x" data-remove-pending="' + p.id + '" aria-label="첨부 빼기" title="첨부 빼기">×</button>') +
+      '</div>';
+  }).join('');
+}
+function removePendingAtt(id){
+  if(attUploading) return;
+  const i = pendingAtts.findIndex(function(p){ return p.id === id; }); if(i < 0) return;
+  const p = pendingAtts[i]; try { if(p.objectUrl) URL.revokeObjectURL(p.objectUrl); } catch(e){}
+  pendingAtts.splice(i, 1); renderAttachChips();
+}
+function clearPendingAtts(){
+  pendingAtts.forEach(function(p){ try { if(p.objectUrl) URL.revokeObjectURL(p.objectUrl); } catch(e){} });
+  pendingAtts = []; renderAttachChips();
+}
+function uploadAttFile(p, ch){
+  return new Promise(function(resolve, reject){
+    const fd = new FormData();
+    fd.append('file', p.file, p.name);
+    fd.append('channel_id', ch.id);
+    const ws = currentWorkspace();
+    fd.append('workspace_id', (ws && ws.id) || 'default');
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', CONFIG.R2_UPLOAD_URL + '/upload', true);
+    const tok = (api && api.token) ? api.token : '';
+    if(tok) xhr.setRequestHeader('X-WS-Token', tok);
+    xhr.upload.onprogress = function(e){ if(e.lengthComputable && e.total){ p.progress = Math.min(99, Math.round(e.loaded / e.total * 100)); renderAttachChips(); } };
+    xhr.onload = function(){
+      let data = null; try { data = JSON.parse(xhr.responseText || 'null'); } catch(e){}
+      if(xhr.status < 200 || xhr.status >= 300 || !data || !data.ok || !safeMediaUrl(data.url)){
+        reject(new Error((data && (data.message || data.error)) || ('업로드 실패 (HTTP ' + xhr.status + ')')));
+        return;
+      }
+      p.progress = 100; renderAttachChips();
+      resolve({ url: data.url, type: data.type === 'video' ? 'video' : 'image', name: data.name || p.name, size: Number(data.size) || p.size, contentType: data.contentType || p.file.type || '', key: data.key || '' });
+    };
+    xhr.onerror = function(){ reject(new Error('네트워크 오류로 업로드하지 못했어요')); };
+    xhr.send(fd);
+  });
+}
+function openLightbox(url, name){
+  const safe = safeMediaUrl(url); if(!safe) return;
+  closeLightbox();
+  const wrap = document.createElement('div');
+  wrap.id = 'lightbox'; wrap.className = 'lightbox';
+  wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-label', '사진 크게 보기');
+  wrap.innerHTML = '<button type="button" class="lightbox-close" aria-label="닫기" title="닫기 (ESC)">×</button>' +
+    '<figure class="lightbox-fig"><img src="' + esc(safe) + '" alt="' + esc(name || '사진') + '"><figcaption>' + esc(name || '') + '</figcaption></figure>';
+  const root = $('#overlay-root') || document.body;
+  root.appendChild(wrap);
+  wrap.addEventListener('click', function(e){ if(e.target === wrap || e.target.closest('.lightbox-close')) closeLightbox(); });
+}
+function closeLightbox(){ const el = $('#lightbox'); if(el) el.remove(); }
+
+async function sendMessage(){
+  const ch = currentChannel(); if(!ch || attUploading) return;
   const ta = $('#composer-input'); const text = ta.value.replace(/\s+$/, '');
-  if(!text.trim()) return;
-  api.sendMessage(ch.id, text, api.state.me);
+  if(!text.trim() && !pendingAtts.length) return;
+  const comp = $('#composer');
+  if(pendingAtts.length){
+    if(!r2Ready()){ toast('사진·영상 업로드는 R2 연결 후 바로 동작해요'); return; }
+    attUploading = true; comp.classList.add('sending');
+    const attachments = [];
+    try {
+      for(const p of pendingAtts.slice()){
+        p.status = 'uploading'; p.progress = 0; p.error = ''; renderAttachChips();
+        try {
+          attachments.push(await uploadAttFile(p, ch));
+        } catch(err){
+          p.status = 'error'; p.error = (err && err.message) || '업로드 실패'; p.progress = 0; renderAttachChips();
+          toast('⚠️ ' + p.name + ' — ' + p.error);
+          return;
+        }
+      }
+      clearPendingAtts();
+      api.sendMessage(ch.id, text, api.state.me, attachments);
+      ta.value = ''; autoGrow(ta); closeMention(); renderMessages(true); ta.focus();
+    } finally {
+      attUploading = false; comp.classList.remove('sending'); renderAttachChips();
+    }
+    return;
+  }
+  api.sendMessage(ch.id, text, api.state.me, []);
   ta.value = ''; autoGrow(ta); closeMention();
   renderMessages(true);
   ta.focus();
@@ -2482,6 +2684,23 @@ function bindEvents(){
     e.preventDefault(); insertMention(Number(b.dataset.midx));
   });
   $('#send-btn').addEventListener('click', sendMessage);
+  /* attachments: + 버튼 · 파일 선택 · 드래그&드롭 · 붙여넣기 · 라이트박스 */
+  const attachInput = $('#attach-input');
+  $('#attach-btn').addEventListener('click', function(){ if(attUploading) return; attachInput.value = ''; attachInput.click(); });
+  attachInput.addEventListener('change', function(){ if(attachInput.files && attachInput.files.length) addAttachFiles(attachInput.files); attachInput.value = ''; });
+  $('#attach-chips').addEventListener('click', function(e){ const b = e.target.closest('[data-remove-pending]'); if(b) removePendingAtt(b.dataset.removePending); });
+  const compEl = $('#composer');
+  let dragDepth = 0;
+  compEl.addEventListener('dragenter', function(e){ if(attUploading) return; if(e.dataTransfer && Array.from(e.dataTransfer.types || []).indexOf('Files') >= 0){ e.preventDefault(); dragDepth++; compEl.classList.add('dragover'); } });
+  compEl.addEventListener('dragover', function(e){ if(!e.dataTransfer || Array.from(e.dataTransfer.types || []).indexOf('Files') < 0) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+  compEl.addEventListener('dragleave', function(){ dragDepth = Math.max(0, dragDepth - 1); if(!dragDepth) compEl.classList.remove('dragover'); });
+  compEl.addEventListener('drop', function(e){ if(!e.dataTransfer || !e.dataTransfer.files || !e.dataTransfer.files.length) return; e.preventDefault(); dragDepth = 0; compEl.classList.remove('dragover'); addAttachFiles(e.dataTransfer.files); });
+  ta.addEventListener('paste', function(e){
+    const cd = e.clipboardData; if(!cd) return;
+    const files = Array.from(cd.files || []).filter(function(f){ return f && f.type && f.type.indexOf('image/') === 0; });
+    if(files.length){ e.preventDefault(); addAttachFiles(files); }
+  });
+  $('#messages').addEventListener('click', function(e){ const b = e.target.closest('[data-lightbox]'); if(!b) return; openLightbox(b.dataset.lightbox, b.dataset.lightboxName || ''); });
   /* right panel tabs */
   $('#rp-tabs').addEventListener('click', function(e){
     const b = e.target.closest('[data-rptab]'); if(!b) return;
@@ -2521,6 +2740,7 @@ function bindEvents(){
   });
   document.addEventListener('keydown', function(e){
     if(e.key !== 'Escape') return;
+    if($('#lightbox')){ closeLightbox(); return; }
     const modals = $$('.modal-backdrop');
     if(modals.length){ const last = modals[modals.length - 1]; if(!last.hasAttribute('data-locked')) last.remove(); return; }
     if($('.menu')){ closeMenus(); return; }
