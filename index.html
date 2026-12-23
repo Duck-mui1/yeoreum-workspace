@@ -2032,6 +2032,18 @@ function archChanRowHtml(c){
     '<button class="icon-btn danger" data-ch-del="' + c.id + '" title="삭제" aria-label="삭제">' + ICON.trash + '</button>' +
     '</div>';
 }
+/* v27 (준형님 12/23 22:52): 방을 눌렀는데 다른 방이 잡히던 문제 —
+   ① 목록 HTML이 그대로면 다시 그리지 않는다(그리는 순간 누르던 줄이 바뀐다)
+   ② 손가락이 닿아 있는 동안에는 그리지 않고, 떼면 미뤄 둔 그리기를 한 번 한다 */
+let sidebarHtmlCache = '';
+let sidebarHoldUntil = 0;
+let sidebarPending = false;
+function sidebarHold(){
+  sidebarHoldUntil = Date.now() + 600;
+  if(sidebarPending) return;
+  sidebarPending = true;
+  setTimeout(function(){ sidebarPending = false; if(Date.now() >= sidebarHoldUntil) renderSidebar(); }, 620);
+}
 function renderSidebar(){
   const s = api.state;
   const wsList = s.workspaces.filter(w => !w.archived);
@@ -2066,6 +2078,9 @@ function renderSidebar(){
         '<button class="icon-btn danger" data-ws-del="' + w.id + '" title="삭제" aria-label="삭제">' + ICON.trash + '</button></div>').join('') +
       '</div>';
   }
+  if(Date.now() < sidebarHoldUntil){ sidebarHold(); return; }
+  if(html === sidebarHtmlCache) return;
+  sidebarHtmlCache = html;
   $('#ws-scroll').innerHTML = html;
 }
 
@@ -3316,6 +3331,9 @@ function bindEvents(){
   });
   /* sidebar */
   const wsScroll = $('#ws-scroll');
+  /* v27: 손가락이 닿는 순간부터 0.6초는 목록을 다시 그리지 않는다 */
+  wsScroll.addEventListener('pointerdown', sidebarHold, {passive:true});
+  wsScroll.addEventListener('touchstart', sidebarHold, {passive:true});
   wsScroll.addEventListener('click', function(e){
     const t = e.target.closest('button, .chan'); if(!t) return;
     if(t.matches('[data-ws-toggle]')){ e.stopPropagation(); api.toggleWorkspaceCollapsed(t.dataset.wsToggle); renderSidebar(); return; }
