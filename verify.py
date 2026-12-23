@@ -226,7 +226,7 @@ with sync_playwright() as p:
     api_text = page.locator('.api-card').inner_text()
     for ep in ['/ws_auth_check', '/ws_sync', '/ws_send_message', '/ws_heartbeat', '/ws_manage_agent', 'apikey:', 'p_token']:
         check('API doc has ' + ep, ep in api_text)
-    check('API endpoints rows 10', page.locator('.endpoint').count() == 10, page.locator('.endpoint').count())
+    check('API endpoints rows 12', page.locator('.endpoint').count() == 12, page.locator('.endpoint').count())
     page.locator('[data-copy-code="curl"]').click(); page.wait_for_timeout(200)
     check('curl copy toast', '복사' in page.inner_text('#toast'))
     # mobile admin tab switching tested later on mobile context

@@ -20,3 +20,9 @@ ALLOWED_ORIGINS = "https://duck-mui1.github.io,http://localhost,http://127.0.0.1
 [[r2_buckets]]
 binding = "R2_BUCKET"
 bucket_name = "yeoreum-ws-media"
+
+# ---- Web Push (비밀은 wrangler secret / 대시보드 Secrets 에만 저장 — 여기 적지 않음) ----
+#   wrangler secret put PUSH_WEBHOOK_SECRET   ← Supabase Database Webhook 헤더 X-Push-Secret 값
+#   wrangler secret put VAPID_PRIVATE_KEY     ← VAPID P-256 비공개 키 JWK JSON {kty,crv,x,y,d}
+# 공개 값만 vars 로 둘 수 있습니다(비워도 기본값 사용):
+# VAPID_SUBJECT = "mailto:jhlee6033@gmail.com"

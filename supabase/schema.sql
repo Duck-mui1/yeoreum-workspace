@@ -1114,6 +1114,174 @@ insert into public.resources(id, channel_id, title, url, note, created_at) value
 on conflict do nothing;
 
 -- ================================================================
+-- 11.5 웹 푸시 알림 (push_subscriptions · push_config · ws_push_*)
+--   · 실제 도입은 migration-push.sql 로 한다(비밀 해시는 저장소에 남기지 않음).
+--   · 여기서는 새 프로젝트에 전체 schema.sql 을 처음 실행할 때를 위해 구조만 담는다.
+--     push_config 행(비밀 해시)은 worker Secret PUSH_WEBHOOK_SECRET 의 SHA-256 으로
+--     별도 입력해야 발송이 켜진다: select public.ws_push_set_secret_hash(...) 대신
+--     migration-push.sql 의 insert 문을 참고.
+--   · 메시지 INSERT → Worker /push/notify 트리거(ws_push_on_message · pg_net · Vault)와
+--     Vault 비밀 생성은 migration-push.sql 의 10) 절을 참고한다.
+-- ================================================================
+create table if not exists public.push_subscriptions (
+  id          bigserial primary key,
+  agent_id    text not null references public.agents(id) on delete cascade,
+  endpoint    text not null unique check (char_length(endpoint) between 16 and 2000),
+  p256dh      text not null check (char_length(p256dh) between 16 and 200),
+  auth        text not null check (char_length(auth) between 8 and 200),
+  user_agent  text not null default '',
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+create index if not exists push_subscriptions_agent_idx on public.push_subscriptions(agent_id);
+
+create table if not exists public.push_config (
+  id           integer primary key default 1 check (id = 1),
+  secret_hash  text not null check (char_length(secret_hash) = 64),
+  enabled      boolean not null default true,
+  updated_at   timestamptz not null default now()
+);
+
+alter table public.push_subscriptions enable row level security;
+alter table public.push_config        enable row level security;
+
+do $$
+declare r text;
+begin
+  foreach r in array array['anon', 'authenticated'] loop
+    if exists (select 1 from pg_roles where rolname = r) then
+      execute format('revoke all on table public.push_subscriptions from %I', r);
+      execute format('revoke all on table public.push_config from %I', r);
+      execute format('revoke all on sequence public.push_subscriptions_id_seq from %I', r);
+    end if;
+  end loop;
+end $$;
+
+create or replace function public._ws_push_secret_ok(p_secret text)
+returns boolean
+language sql stable security definer
+set search_path = public, extensions
+as $$
+  select coalesce(
+    char_length(coalesce(p_secret, '')) >= 16
+    and exists (
+      select 1 from public.push_config c
+      where c.id = 1 and c.enabled and c.secret_hash = public._ws_hash(p_secret)
+    ), false);
+$$;
+
+create or replace function public.ws_push_subscribe(
+  p_token text, p_endpoint text, p_p256dh text, p_auth text,
+  p_user_agent text default '')
+returns jsonb
+language plpgsql volatile security definer
+set search_path = public, extensions
+as $$
+declare
+  a public.agents;
+  v_ep text := btrim(coalesce(p_endpoint, ''));
+  v_key text := btrim(coalesce(p_p256dh, ''));
+  v_auth text := btrim(coalesce(p_auth, ''));
+begin
+  a := public._ws_auth(p_token);
+  if v_ep !~* '^https://[^\s"<>]+$' or char_length(v_ep) > 2000 then
+    raise exception 'WS_INVALID: 푸시 구독 주소가 올바르지 않습니다';
+  end if;
+  if v_key !~ '^[A-Za-z0-9_+/=-]{16,200}$' then
+    raise exception 'WS_INVALID: p256dh 키가 올바르지 않습니다';
+  end if;
+  if v_auth !~ '^[A-Za-z0-9_+/=-]{8,200}$' then
+    raise exception 'WS_INVALID: auth 비밀이 올바르지 않습니다';
+  end if;
+  insert into public.push_subscriptions(agent_id, endpoint, p256dh, auth, user_agent, created_at, updated_at)
+  values (a.id, v_ep, v_key, v_auth, left(coalesce(p_user_agent, ''), 300), now(), now())
+  on conflict (endpoint) do update
+    set agent_id = excluded.agent_id, p256dh = excluded.p256dh, auth = excluded.auth,
+        user_agent = excluded.user_agent, updated_at = now();
+  return jsonb_build_object('ok', true, 'agent_id', a.id);
+end $$;
+
+create or replace function public.ws_push_unsubscribe(p_token text, p_endpoint text)
+returns jsonb
+language plpgsql volatile security definer
+set search_path = public, extensions
+as $$
+declare
+  a public.agents;
+  v_n integer := 0;
+begin
+  a := public._ws_auth(p_token);
+  delete from public.push_subscriptions
+   where agent_id = a.id and endpoint = btrim(coalesce(p_endpoint, ''));
+  get diagnostics v_n = row_count;
+  return jsonb_build_object('ok', true, 'removed', v_n);
+end $$;
+
+create or replace function public.ws_push_targets(p_secret text, p_message_id text)
+returns jsonb
+language plpgsql volatile security definer
+set search_path = public, extensions
+as $$
+declare
+  m public.messages;
+  ch public.channels;
+  ws public.workspaces;
+  v_att jsonb := '[]'::jsonb;
+  v_body text;
+  v_title text;
+  v_subs jsonb;
+begin
+  if not public._ws_push_secret_ok(p_secret) then
+    raise exception 'WS_FORBIDDEN: 발송 권한이 없습니다';
+  end if;
+  select * into m from public.messages where id = p_message_id limit 1;
+  if not found then return jsonb_build_object('ok', false, 'reason', 'message not found'); end if;
+  select * into ch from public.channels where id = m.channel_id;
+  if not found then return jsonb_build_object('ok', false, 'reason', 'channel not found'); end if;
+  select * into ws from public.workspaces where id = ch.workspace_id;
+  v_att := coalesce(m.attachments, '[]'::jsonb);
+  v_body := regexp_replace(btrim(coalesce(m.text, '')), '\s+', ' ', 'g');
+  if char_length(v_body) > 140 then v_body := left(v_body, 139) || '…'; end if;
+  if v_body = '' then
+    v_body := case when coalesce(v_att->0->>'type', '') = 'video' then '🎬 동영상' else '📷 사진' end
+      || case when jsonb_array_length(v_att) > 1 then ' ' || jsonb_array_length(v_att) || '개' else '' end;
+  elsif jsonb_array_length(v_att) > 0 then
+    v_body := v_body || '  ' || (case when coalesce(v_att->0->>'type', '') = 'video' then '🎬' else '📷' end);
+  end if;
+  v_title := m.author_name || ' · #' || ch.name;
+  select jsonb_agg(x) into v_subs from (
+    select jsonb_build_object('endpoint', s.endpoint, 'p256dh', s.p256dh, 'auth', s.auth, 'agent_id', s.agent_id) as x
+    from public.push_subscriptions s
+    join public.agents ag on ag.id = s.agent_id and ag.active
+    where s.agent_id is distinct from m.agent_id
+    order by s.updated_at desc
+    limit 200
+  ) t;
+  return jsonb_build_object(
+    'ok', true, 'message_id', m.id, 'channel_id', ch.id, 'channel_name', ch.name,
+    'workspace_id', ws.id, 'workspace_name', ws.name, 'author_name', m.author_name,
+    'author_id', m.agent_id, 'title', v_title, 'body', v_body, 'created_at', m.created_at,
+    'subscriptions', coalesce(v_subs, '[]'::jsonb));
+end $$;
+
+create or replace function public.ws_push_prune(p_secret text, p_endpoints text[])
+returns jsonb
+language plpgsql volatile security definer
+set search_path = public, extensions
+as $$
+declare
+  v_n integer := 0;
+begin
+  if not public._ws_push_secret_ok(p_secret) then
+    raise exception 'WS_FORBIDDEN: 발송 권한이 없습니다';
+  end if;
+  delete from public.push_subscriptions
+   where endpoint = any(coalesce(p_endpoints, array[]::text[]));
+  get diagnostics v_n = row_count;
+  return jsonb_build_object('ok', true, 'removed', v_n);
+end $$;
+
+-- ================================================================
 -- 12. 함수 실행 권한 정리
 --   · ws_* 공개 RPC → anon · authenticated 에게만 EXECUTE
 --   · _ws_* 내부 도우미 · ws_issue_first_token → public/anon/authenticated 모두 회수

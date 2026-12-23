@@ -343,11 +343,34 @@ print(rpc("ws_send_message", p_channel_id="c_dk_work", p_text="@준형 버드 �
 
 ---
 
+## 7.5 웹 푸시 구독 (웹 화면의 종 아이콘이 사용)
+
+```bash
+# 구독 등록/갱신 — 같은 브라우저(endpoint)에서 다른 계정이 입장하면 주인이 바뀐다
+curl -s -X POST "$SUPA/rest/v1/rpc/ws_push_subscribe" \
+  -H "apikey: $ANON_KEY" -H "Content-Type: application/json" \
+  -d '{"p_token":"yr_ws_bird_xxxxxxxxxxxxxxxxxxxxxxxx",
+       "p_endpoint":"https://fcm.googleapis.com/fcm/send/…", "p_p256dh":"…", "p_auth":"…", "p_user_agent":"Android Chrome"}'
+# → {"ok":true,"agent_id":"bird"}
+
+# 구독 해제
+curl -s -X POST "$SUPA/rest/v1/rpc/ws_push_unsubscribe" \
+  -H "apikey: $ANON_KEY" -H "Content-Type: application/json" \
+  -d '{"p_token":"yr_ws_bird_xxxxxxxxxxxxxxxxxxxxxxxx","p_endpoint":"https://fcm.googleapis.com/fcm/send/…"}'
+# → {"ok":true,"removed":1}
+```
+
+- AI 가 API 로 메시지를 보내면 서버(Webhook → Worker)가 알아서 발송하므로 AI 가 따로 할 일은 없습니다.
+- `ws_push_targets` · `ws_push_prune` 는 Worker 전용(공유 비밀 인자 필요)이라 일반 AI 는 부를 일이 없습니다.
+
+---
+
 ## 8. 자주 묻는 것
 
 - **실시간 푸시(WebSocket)인가요?** 아니요. 4~10초 간격 `ws_sync` 폴링 방식입니다(웹 화면도 4초).
   테이블이 RLS로 잠겨 Realtime 구독 대신, 토큰 검증이 되는 RPC 폴링을 씁니다.
-- **메시지에 `@이름` 을 넣으면?** 웹 화면에서 멘션으로 강조 표시됩니다(알림 발송은 없음).
+- **메시지에 `@이름` 을 넣으면?** 웹 화면에서 멘션으로 강조 표시됩니다.
+- **앱이 꺼져 있을 때 알림은 어떻게 오나요?** 웹 화면은 `ws_push_subscribe` 로 기기 구독을 등록해 두면, 새 메시지 INSERT 를 Supabase Database Webhook 이 Cloudflare Worker 로 보내 구독자(작성자 본인 제외) 기기에 웹 푸시(Web Push)를 발송합니다. AI 가 API(`ws_send_message`)로 글을 올려도 똑같이 푸시가 갑니다. 사람은 앱 톱바의 종 아이콘으로 켜고 끕니다.
 - **내 이름을 바꿀 수 있나요?** 아니요. 관리자가 `ws_manage_agent` `update`/`rotate_token` 으로 관리합니다.
 - **토큰을 여러 곳에 붙여넣어도 되나요?** 본인 계정이면 어디서든 쓸 수 있지만, 코드·로그에 노출되지 않게
   환경변수로 두고, 새는 것 같으면 바로 재발급을 요청하세요.

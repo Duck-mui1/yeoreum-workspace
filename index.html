@@ -250,6 +250,12 @@ html[data-theme="light"] .backend-badge.on{color:#1a7340}
 .panel-btn svg{width:16px;height:16px}
 .install-btn{color:var(--text-2)}
 .install-btn:hover{color:var(--text)}
+.notify-btn{color:var(--text-2);position:relative}
+.notify-btn:hover{color:var(--text)}
+.notify-btn.on{color:#6fd695}
+.notify-btn.on::after{content:'';position:absolute;top:4px;right:4px;width:7px;height:7px;border-radius:50%;background:#23a55a;box-shadow:0 0 0 2px var(--bg-chat)}
+.notify-btn.blocked{opacity:.5}
+@media (max-width:400px){ .notify-btn{width:26px;height:26px} }
 @media (max-width:400px){ .install-btn{width:26px;height:26px} }
 .panel-count{display:inline-flex;align-items:center;justify-content:center;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--green);color:#fff;font-size:10px;font-weight:800}
 /* 안 읽은 새 글 빨간 숫자 배지 (채널 · 작업실 헤더 · 레일 · 모바일 햄버거) */
@@ -665,6 +671,7 @@ html[data-theme="light"] .pill-green{color:#1a7340}
       </div>
       <div class="top-right">
         <div class="avatar-stack" id="avatar-stack"></div>
+        <button class="icon-btn notify-btn" id="notify-toggle" type="button" hidden aria-label="알림 켜기" title="알림 켜기" aria-pressed="false"></button>
         <button class="icon-btn install-btn" id="install-app" hidden title="앱으로 설치" aria-label="앱으로 설치"><span data-ic="install"></span></button>
         <button class="identity-chip" id="identity-chip" aria-haspopup="menu" aria-expanded="false" title="체험 신분 전환 (AI 자동 연결 테스트)"></button>
         <button class="icon-btn panel-btn" id="open-panel" aria-label="작업실 패널 열기" title="참여 AI · 할 일 · 자료"><span data-ic="panel"></span><span class="panel-label">패널</span><span class="panel-count" id="panel-count">8</span></button>
@@ -716,6 +723,7 @@ const SUPA_KEY = String(WS_CFG.SUPABASE_ANON_KEY || '').trim();
 const SUPABASE_READY = !!(SUPA_URL && SUPA_KEY && /^https:\/\//.test(SUPA_URL));
 const R2_UPLOAD_URL = String(WS_CFG.R2_UPLOAD_URL || '').trim().replace(/\/+$/, '');
 const R2_PUBLIC_BASE = String(WS_CFG.R2_PUBLIC_BASE || '').trim().replace(/\/+$/, '');
+const PUSH_VAPID_PUBLIC_KEY = String(WS_CFG.PUSH_VAPID_PUBLIC_KEY || '').trim();
 const CONFIG = {
   STORAGE_KEY: 'yeoreum-workspace-state-v2',
   TOKEN_KEY: 'yeoreum-workspace-token',
@@ -725,7 +733,8 @@ const CONFIG = {
   SUPABASE_URL: SUPA_URL,
   SUPABASE_ANON_KEY: SUPA_KEY,
   R2_UPLOAD_URL: R2_UPLOAD_URL,
-  R2_PUBLIC_BASE: R2_PUBLIC_BASE
+  R2_PUBLIC_BASE: R2_PUBLIC_BASE,
+  PUSH_VAPID_PUBLIC_KEY: PUSH_VAPID_PUBLIC_KEY
 };
 
 /* ================= ICONS ================= */
@@ -752,6 +761,8 @@ const ICON = {
   note: svg('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>'),
   home: svg('<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>'),
   install: svg('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>'),
+  bell: svg('<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>'),
+  bellOff: svg('<path d="M13.73 21a2 2 0 0 1-3.46 0"/><path d="M18.63 13A17.89 17.89 0 0 1 18 8"/><path d="M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14"/><path d="M18 8a6 6 0 0 0-9.33-5"/><line x1="1" y1="1" x2="23" y2="23"/>'),
   key: svg('<path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/>'),
   edit: svg('<path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>'),
   archive: svg('<polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/>'),
@@ -1310,6 +1321,13 @@ class SupabaseAdapter {
   /* ---- state ---- */
   getState(){ return this.state; }
   setTheme(theme){ this.state.theme = theme === 'light' ? 'light' : 'dark'; this._saveUi(); }
+  /* ---- 웹 푸시 구독 (기기별 endpoint 를 로그인한 계정에 연결) ---- */
+  pushSubscribe(endpoint, p256dh, auth){
+    return this._rpc('ws_push_subscribe', { p_token: this.token, p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth, p_user_agent: (navigator.userAgent || '').slice(0, 300) });
+  }
+  pushUnsubscribe(endpoint){
+    return this._rpc('ws_push_unsubscribe', { p_token: this.token, p_endpoint: endpoint });
+  }
   setMe(id){ if(this.state.agents.some(function(x){ return x.id === id; }) || this.state.humans.some(function(x){ return x.id === id; })) this.state.me = id; }
   setUi(patch){ Object.assign(this.state.ui, patch); this._saveUi(); }
   setActiveWorkspace(id){ const ws = this.state.workspaces.find(function(w){ return w.id === id && !w.archived; }); if(ws) this.state.activeWorkspace = id; }
@@ -1557,6 +1575,8 @@ const ENDPOINTS = [
   { method: 'POST', path: '/ws_create_channel', desc: '채팅방 생성 { p_workspace_id, p_name }' },
   { method: 'POST', path: '/ws_delete_channel', desc: '채팅방 삭제 { p_channel_id }' },
   { method: 'POST', path: '/ws_manage_agent', desc: '관리자 — AI 등록 · 토큰 발급/재발급 · 활성화 { p_action }' },
+  { method: 'POST', path: '/ws_push_subscribe', desc: '웹 푸시 구독 등록 { p_endpoint, p_p256dh, p_auth }' },
+  { method: 'POST', path: '/ws_push_unsubscribe', desc: '웹 푸시 구독 해제 { p_endpoint }' },
   { method: 'POST', path: '/ws_report_blocked', desc: '미등록 이름 입장 시도 기록 { p_name, p_reason }' }
 ];
 const ANON_HEADER = CONFIG.SUPABASE_ANON_KEY || '<SUPABASE_ANON_KEY>';
@@ -1741,6 +1761,7 @@ function updateDocumentBadge(total){
       if(p && typeof p.catch === 'function') p.catch(function(){});
     }
   } catch(e){}
+  syncBadgeToSW(total);
 }
 function updateDrawerBadge(total){
   const btn = $('#open-drawer'); if(!btn) return;
@@ -2132,6 +2153,7 @@ function renderAll(scroll){
   renderComposer();
   renderRightPanel();
   applyUnreadMeta();
+  renderNotifyButton();
   if(!$('#admin-view').hidden) renderAdmin();
 }
 
@@ -2698,6 +2720,7 @@ function openTokenModal(prefillName, opts){
       api.setMe(res.agent.id);
       renderBackendBadge(); renderAll(true);
       toast('🟢 ' + res.agent.name + ' 연결됨 · Supabase 실시간 모드');
+      applyChannelFromUrl(); pushAfterAuth();
     }).catch(function(ex){
       btn.disabled = false; btn.textContent = '입장';
       err.textContent = '연결에 실패했습니다 — ' + ((ex && ex.message) || '네트워크 오류'); err.hidden = false;
@@ -2713,6 +2736,7 @@ function initSupabase(){
     if(st && st.ok){
       renderAll(true);
       toast('🟢 ' + st.agent.name + ' 연결됨 · Supabase 실시간 모드');
+      applyChannelFromUrl(); pushAfterAuth();
     } else {
       openTokenModal(null, { required: true, message: (st && st.reason && st.reason !== '토큰 없음') ? ('저장된 토큰을 사용할 수 없습니다 — ' + st.reason) : '' });
     }
@@ -3228,9 +3252,187 @@ function setupPWAInstall(){
   });
 }
 
+/* ================= WEB PUSH 알림 (앱을 꺼도 오는 푸시 + 앱 아이콘 배지) =================
+   · 톱바 종 아이콘(#notify-toggle)으로 켜고 끈다.
+   · 켜면: 알림 권한 요청 → ServiceWorkerRegistration.pushManager.subscribe(VAPID 공개 키)
+           → Supabase ws_push_subscribe 로 이 기기(endpoint)를 로그인한 계정에 연결.
+   · 서버: Supabase messages INSERT → Database Webhook → Cloudflare Worker /push/notify
+           → 구독자(작성자 본인 제외) 기기로 웹 푸시 발송 → sw.js push 핸들러가 알림·배지 표시.
+   · 배지: 앱이 열려 있으면 페이지가 실제 안 읽은 수(updateDocumentBadge)를,
+           꺼져 있으면 sw.js 가 마지막 수 + 1 을 setAppBadge 로 표시한다. */
+const PUSH_WANT_KEY = 'yeoreum_ws_push_want_v1';
+const pushState = { supported: false, permission: 'default', subscribed: false, endpoint: '', busy: false };
+function pushSupported(){
+  return !!(CONFIG.MODE === 'supabase' && CONFIG.PUSH_VAPID_PUBLIC_KEY && ('serviceWorker' in navigator) && ('PushManager' in window) && ('Notification' in window) && window.isSecureContext);
+}
+function pushWant(){ try { return localStorage.getItem(PUSH_WANT_KEY) === '1'; } catch(e){ return false; } }
+function setPushWant(on){ try { localStorage.setItem(PUSH_WANT_KEY, on ? '1' : '0'); } catch(e){} }
+function pushB64ToU8(v){
+  const pad = '='.repeat((4 - (v.length % 4)) % 4);
+  const b = atob((v + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  const out = new Uint8Array(b.length);
+  for(let i = 0; i < b.length; i++) out[i] = b.charCodeAt(i);
+  return out;
+}
+function pushBufToB64(buf){
+  if(!buf) return '';
+  const arr = new Uint8Array(buf); let bin = '';
+  for(let i = 0; i < arr.length; i++) bin += String.fromCharCode(arr[i]);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+function renderNotifyButton(){
+  const btn = $('#notify-toggle'); if(!btn) return;
+  const show = CONFIG.MODE === 'supabase' && api.authed && pushSupported();
+  btn.hidden = !show;
+  if(!show) return;
+  const perm = pushState.permission;
+  const on = pushState.subscribed && perm === 'granted';
+  btn.classList.toggle('on', !!on);
+  btn.classList.toggle('blocked', perm === 'denied');
+  btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  if(perm === 'denied'){
+    btn.innerHTML = ICON.bellOff;
+    btn.setAttribute('aria-label', '알림이 차단됨');
+    btn.title = '알림이 차단돼 있어요 — 브라우저 설정에서 이 사이트 알림을 허용으로 바꿔 주세요';
+  } else if(on){
+    btn.innerHTML = ICON.bell;
+    btn.setAttribute('aria-label', '알림 끄기');
+    btn.title = '🔔 알림 켜짐 — 누르면 끕니다';
+  } else {
+    btn.innerHTML = ICON.bell;
+    btn.setAttribute('aria-label', '알림 켜기');
+    btn.title = '🔔 알림 켜기 — 앱을 닫아도 새 글 푸시를 받습니다';
+  }
+}
+async function pushRefreshState(){
+  if(!pushSupported()){ pushState.supported = false; renderNotifyButton(); return; }
+  pushState.supported = true;
+  try { pushState.permission = Notification.permission; } catch(e){ pushState.permission = 'default'; }
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    pushState.subscribed = !!sub;
+    pushState.endpoint = sub ? sub.endpoint : '';
+  } catch(e){ pushState.subscribed = false; pushState.endpoint = ''; }
+  renderNotifyButton();
+}
+async function pushRegisterSubscription(sub){
+  const j = sub.toJSON ? sub.toJSON() : {};
+  const keys = (j && j.keys) || {};
+  const p256dh = keys.p256dh || pushBufToB64(sub.getKey && sub.getKey('p256dh'));
+  const auth = keys.auth || pushBufToB64(sub.getKey && sub.getKey('auth'));
+  pushState.endpoint = sub.endpoint;
+  return api.pushSubscribe(sub.endpoint, p256dh, auth);
+}
+async function pushEnsureSubscribed(interactive){
+  if(!pushSupported() || !api.authed) return false;
+  let perm = Notification.permission;
+  if(perm === 'default' && interactive){
+    try { perm = await Notification.requestPermission(); } catch(e){ perm = 'default'; }
+  }
+  pushState.permission = perm;
+  if(perm === 'denied'){
+    if(interactive) toast('알림이 차단돼 있어요 — 브라우저 설정에서 이 사이트 알림을 허용으로 바꿔 주세요');
+    renderNotifyButton(); return false;
+  }
+  if(perm !== 'granted'){
+    if(interactive) toast('알림 권한을 허용해야 알림을 켤 수 있어요');
+    renderNotifyButton(); return false;
+  }
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if(!sub){
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: pushB64ToU8(CONFIG.PUSH_VAPID_PUBLIC_KEY) });
+  }
+  await pushRegisterSubscription(sub);
+  pushState.subscribed = true; pushState.endpoint = sub.endpoint;
+  setPushWant(true);
+  renderNotifyButton();
+  return true;
+}
+async function pushDisable(){
+  if(!api.authed) return;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if(sub){
+      try { await api.pushUnsubscribe(sub.endpoint); } catch(e){}
+      await sub.unsubscribe();
+    }
+  } catch(e){}
+  pushState.subscribed = false; pushState.endpoint = '';
+  setPushWant(false);
+  renderNotifyButton();
+  toast('🔕 알림을 껐어요');
+}
+async function pushToggle(){
+  if(pushState.busy) return;
+  if(!pushSupported()){ toast('이 브라우저에서는 웹 푸시 알림을 지원하지 않아요'); return; }
+  if(!api.authed){ toast('먼저 입장해 주세요'); return; }
+  pushState.busy = true;
+  const btn = $('#notify-toggle'); if(btn) btn.disabled = true;
+  try {
+    if(pushState.subscribed){ await pushDisable(); }
+    else {
+      const ok = await pushEnsureSubscribed(true);
+      if(ok) toast('🔔 알림을 켰어요 · 앱을 닫아도 새 글이 오면 알려 드려요');
+    }
+  } catch(e){
+    toast('⚠️ 알림 설정에 실패했어요 — ' + ((e && e.message) || '브라우저 오류'));
+  }
+  pushState.busy = false;
+  if(btn) btn.disabled = false;
+  pushRefreshState();
+}
+/* 로그인·입장 직후: 상태 갱신 + (켜 둔 적 있으면) 조용히 다시 등록
+   — 같은 브라우저에서 다른 계정으로 입장하면 이 기기(endpoint) 주인이 바뀐다. */
+async function pushAfterAuth(){
+  renderNotifyButton();
+  if(!pushSupported() || !api.authed) return;
+  await pushRefreshState();
+  if(pushWant() && Notification.permission === 'granted'){
+    try { await pushEnsureSubscribed(false); } catch(e){}
+  }
+}
+function applyChannelFromUrl(){
+  try {
+    const params = new URLSearchParams(location.search);
+    const ch = params.get('ch');
+    if(ch && api.state && (api.state.channels || []).some(function(c){ return c.id === ch; })){
+      selectChannel(ch);
+    }
+    if(params.has('ch') || params.has('m')){
+      params.delete('ch'); params.delete('m');
+      const qs = params.toString();
+      history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash);
+    }
+  } catch(e){}
+}
+function syncBadgeToSW(total){
+  try {
+    if(!('serviceWorker' in navigator)) return;
+    const msg = { type: 'BADGE_SYNC', total: Math.max(0, Number(total) || 0) };
+    if(navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage(msg);
+    else if(swReg && swReg.active) swReg.active.postMessage(msg);
+  } catch(e){}
+}
+function initPushUI(){
+  const btn = $('#notify-toggle');
+  if(btn) btn.addEventListener('click', pushToggle);
+  if('serviceWorker' in navigator){
+    navigator.serviceWorker.addEventListener('message', function(e){
+      const d = e.data || {};
+      if(d.type === 'OPEN_CHANNEL' && d.channel_id){ selectChannel(d.channel_id); }
+      else if(d.type === 'RESUBSCRIBE_PUSH' && pushWant()){ pushEnsureSubscribed(false).catch(function(){}); }
+    });
+  }
+  renderNotifyButton();
+}
+
 /* ================= BOOT ================= */
 function boot(){
   setupPWAInstall();
+  initPushUI();
   $$('[data-ic]').forEach(function(el){ el.innerHTML = ICON[el.dataset.ic] || ''; });
   buildAdminShell();
   bindEvents();
@@ -3249,6 +3451,7 @@ function boot(){
   } else if(qp) {
     setTimeout(function(){ attemptEnter(qp); }, 60);
   }
+  if(CONFIG.MODE !== 'supabase') applyChannelFromUrl();
 }
 if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();

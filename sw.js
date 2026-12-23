@@ -5,7 +5,11 @@
 'use strict';
 
 var CACHE_PREFIX = 'yeoreum-ws-';
-var CACHE_NAME = 'yeoreum-ws-v6';
+var CACHE_NAME = 'yeoreum-ws-v7';
+
+/* 알림 배지 카운터 저장용 — 'yeoreum-ws-' 접두사가 아니라 캐시 정리(cleanupStaleCaches)에 지워지지 않는다. */
+var META_CACHE = 'yeoreum-meta-v1';
+var BADGE_KEY = './__ws_badge_count__';
 
 /* 오프라인에서도 앱 셸이 열리도록 미리 담아 두는 파일들 (모두 같은 출처) */
 var CORE_ASSETS = [
@@ -72,6 +76,118 @@ self.addEventListener('activate', function (event) {
 
 self.addEventListener('message', function (event) {
   if (event.data && event.data.type === 'SKIP_WAITING') { self.skipWaiting(); }
+  if (event.data && event.data.type === 'BADGE_SYNC') {
+    /* 페이지가 이미 navigator.setAppBadge(실제 안 읽은 수) 를 호출했다 —
+       여기서는 꺼진 동안 push 가 이어 쓸 카운터만 맞춰 둔다. */
+    var n = Math.max(0, Math.min(999, Number(event.data.total) || 0));
+    var job = writeBadgeCount(n);
+    if (typeof event.waitUntil === 'function') event.waitUntil(job);
+  }
+});
+
+/* ================= WEB PUSH 알림 + 앱 배지 =================
+   · push: 알림 표시(서준이 아이콘) 후 앱 배지 숫자를 1 올린다.
+     페이지가 열려 있으면 페이지가 실제 안 읽은 수를 BADGE_SYNC 로 다시 맞춘다.
+   · notificationclick: 같은 출처 탭을 포커스하고 해당 채널(?ch=)로 보낸다. 없으면 새로 연다.
+   · pushsubscriptionchange: 브라우저가 구독을 바꾸면 페이지에 다시 등록하라고 알린다. */
+function readBadgeCount() {
+  if (typeof caches === 'undefined') { return Promise.resolve(0); }
+  return caches.open(META_CACHE).then(function (cache) { return cache.match(BADGE_KEY); }).then(function (res) {
+    return res ? res.text() : '0';
+  }).then(function (t) {
+    var n = parseInt(t, 10);
+    return (isFinite(n) && n > 0) ? n : 0;
+  }).catch(function () { return 0; });
+}
+function writeBadgeCount(n) {
+  if (typeof caches === 'undefined') { return Promise.resolve(); }
+  n = Math.max(0, Math.min(999, Number(n) || 0));
+  return caches.open(META_CACHE).then(function (cache) {
+    return cache.put(BADGE_KEY, new Response(String(n), { headers: { 'Content-Type': 'text/plain' } }));
+  }).catch(function () {});
+}
+function applyAppBadge(n) {
+  n = Math.max(0, Number(n) || 0);
+  try {
+    var reg = self.registration;
+    var target = null;
+    if (reg && typeof reg.setAppBadge === 'function') target = reg;
+    else if (self.navigator && typeof self.navigator.setAppBadge === 'function') target = self.navigator;
+    if (!target) return;
+    if (n > 0) {
+      var p = target.setAppBadge(n);
+      if (p && typeof p.catch === 'function') p.catch(function () {});
+    } else if (typeof target.clearAppBadge === 'function') {
+      var q = target.clearAppBadge();
+      if (q && typeof q.catch === 'function') q.catch(function () {});
+    } else {
+      var r = target.setAppBadge(0);
+      if (r && typeof r.catch === 'function') r.catch(function () {});
+    }
+  } catch (e) {}
+}
+
+self.addEventListener('push', function (event) {
+  var data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch (e) {
+    try { data = { body: event.data ? event.data.text() : '' }; } catch (e2) { data = {}; }
+  }
+  if (!data || typeof data !== 'object') { data = {}; }
+  var chId = String(data.channel_id || '');
+  var target = String(data.url || ('./?ch=' + encodeURIComponent(chId)));
+  var title = String(data.title || '여름이네 작업실');
+  var options = {
+    body: String(data.body || ''),
+    icon: './icons/icon-192.png?v=2',
+    badge: './icons/notify-badge.png',
+    tag: String(data.tag || ('ws-' + (chId || 'msg'))),
+    renotify: true,
+    data: { url: target, channel_id: chId, message_id: String(data.message_id || '') },
+    vibrate: [80, 40, 80]
+  };
+  event.waitUntil(
+    self.registration.showNotification(title, options).then(function () {
+      return readBadgeCount().then(function (n) {
+        n = Math.min(999, n + 1);
+        return writeBadgeCount(n).then(function () { applyAppBadge(n); });
+      });
+    }).catch(function () {})
+  );
+});
+
+self.addEventListener('notificationclick', function (event) {
+  var data = (event.notification && event.notification.data) || {};
+  var chId = String(data.channel_id || '');
+  var targetUrl = new URL(data.url || ('./' + (chId ? ('?ch=' + encodeURIComponent(chId)) : '')), self.location.href).href;
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+      for (var i = 0; i < list.length; i++) {
+        var client = list[i];
+        if (client.url && client.url.indexOf(self.registration.scope) === 0) {
+          return client.focus().then(function (focused) {
+            try {
+              if (focused && focused.postMessage) focused.postMessage({ type: 'OPEN_CHANNEL', channel_id: chId, message_id: String(data.message_id || '') });
+            } catch (e) {}
+            return focused;
+          });
+        }
+      }
+      if (self.clients.openWindow) return self.clients.openWindow(targetUrl);
+    }).catch(function () {})
+  );
+});
+
+self.addEventListener('pushsubscriptionchange', function (event) {
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+      list.forEach(function (client) {
+        try { if (client.postMessage) client.postMessage({ type: 'RESUBSCRIBE_PUSH' }); } catch (e) {}
+      });
+    }).catch(function () {})
+  );
 });
 
 self.addEventListener('fetch', function (event) {

@@ -22,10 +22,18 @@
                       첨부 버튼은 보이지만 "R2 연결 후 바로 동작해요" 안내만 떠요.
    · R2_PUBLIC_BASE : (선택) 공개 버킷 주소(r2.dev·커스텀 도메인). 비워 두면 Worker 가
                       돌려준 URL 을 그대로 씁니다.
+
+
+   웹 푸시 알림 (VAPID 공개 키 — 공개 정보)
+   · PUSH_VAPID_PUBLIC_KEY : VAPID P-256 공개 키(base64url, 65바이트 uncompressed).
+                             구독(PushManager.subscribe)에만 쓰는 공개 값입니다.
+                             같은 쌍의 비공개 키는 Cloudflare Worker Secret
+                             VAPID_PRIVATE_KEY 에만 있습니다.
    ================================================================ */
 window.WS_CONFIG = {
   SUPABASE_URL: 'https://pusizqctpsodwwpewhjq.supabase.co',
   SUPABASE_ANON_KEY: 'sb_publishable_0PvZVVL1_oanmusaXIdigg_GL69qNt5',
   R2_UPLOAD_URL: 'https://yeoreum-ws-r2-upload.jhlee6033.workers.dev',
-  R2_PUBLIC_BASE: ''
+  R2_PUBLIC_BASE: '',
+  PUSH_VAPID_PUBLIC_KEY: 'BIOBFKY1WnbQQRjsVE4E_l385pt9H4CnPVbLirXLy516tEUDL6UTnD5wNy2OMPOyPidxrUVBxDuTnzTJeAOafoE'
 };
