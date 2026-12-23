@@ -299,6 +299,8 @@ html[data-theme="light"] .backend-badge.on{color:#1a7340}
 .msg:hover .msg-reply-btn,.msg-reply-btn:focus{opacity:1}
 .msg-del-btn{position:absolute;right:52px;top:-2px;opacity:0;transition:opacity .12s;background:var(--bg-elev);border:1px solid var(--border);border-radius:7px;color:#b4342a;font-size:11px;font-weight:700;padding:3px 7px;cursor:pointer}
 .msg:hover .msg-del-btn,.msg-del-btn:focus{opacity:1}
+/* v31: 손가락 기기에는 「마우스 올리기」가 없어 답변·삭제 버튼이 보이지 않던 문제 — 터치 기기에서는 항상 보이게 */
+@media (hover:none),(pointer:coarse){.msg-del-btn,.msg-reply-btn{opacity:.9;padding:5px 9px;font-size:12px}}
 .msg-main{position:relative}
 .reply-banner{display:flex;align-items:center;gap:8px;background:var(--bg-elev);border:1px solid var(--border);border-left:3px solid var(--accent,#5b7cfa);border-radius:8px;padding:6px 10px;margin:0 0 6px;font-size:12px;color:var(--text-2)}
 .reply-banner b{font-weight:700}
@@ -2623,8 +2625,15 @@ function openLightbox(url, name){
   const root = $('#overlay-root') || document.body;
   root.appendChild(wrap);
   wrap.addEventListener('click', function(e){ if(e.target === wrap || e.target.closest('.lightbox-close')) closeLightbox(); });
+  /* v31: 사진 보기 화면도 뒤로가기 기록에 남긴다 — 뒤로가기 한 번이면 사진만 닫히고 채팅으로 돌아온다. */
+  pushNav('lightbox'); lightboxNav = true;
 }
-function closeLightbox(){ const el = $('#lightbox'); if(el) el.remove(); }
+let lightboxNav = false, lightboxSwallowPop = false;
+function closeLightbox(fromPop){
+  const el = $('#lightbox'); if(el) el.remove();
+  if(fromPop){ lightboxNav = false; return; }
+  if(lightboxNav){ lightboxNav = false; lightboxSwallowPop = true; try { history.back(); } catch(e){ lightboxSwallowPop = false; } }
+}
 
 /* 전송 실패 시 입력 내용과 첨부를 되살린다 */
 function restoreComposer(chId, text, atts){
@@ -2723,6 +2732,8 @@ const ui = { drawerOpen: false, panelOpen: false };
    되돌릴 것이 없으면 안드로이드 앱이 「한 번 더 누르면 닫힘」으로 처리합니다. */
 function pushNav(kind, id){ try { history.pushState({ wsNav: kind, id: id || null }, ''); } catch(e){} }
 window.addEventListener('popstate', function(ev){
+  if(lightboxSwallowPop){ lightboxSwallowPop = false; return; }
+  if($('#lightbox')){ closeLightbox(true); return; }
   if(ui.panelOpen){ closePanel(); return; }
   if(ui.drawerOpen){ closeDrawer(); return; }
   /* 채팅방 안이면 목록(탭)이 보이는 화면까지 올라옵니다. */
