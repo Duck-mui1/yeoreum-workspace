@@ -1761,6 +1761,8 @@ function updateDocumentBadge(total){
       if(p && typeof p.catch === 'function') p.catch(function(){});
     }
   } catch(e){}
+  /* 안드로이드 APK(WebView) JS 브리지 — OS 앱 배지에 더해 APK 런처 배지 숫자도 맞춘다(0이면 0). */
+  try { if (window.AndroidBadge && typeof window.AndroidBadge.setCount === 'function') window.AndroidBadge.setCount(Math.max(0, total | 0)); } catch (_) {}
   syncBadgeToSW(total);
 }
 function updateDrawerBadge(total){

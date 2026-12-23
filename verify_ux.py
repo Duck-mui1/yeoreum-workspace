@@ -61,6 +61,10 @@ def local_config_route(route):
 BADGE_MOCK = """
 (() => {
   window.__badgeCalls = [];
+  window.__androidCounts = [];
+  try {
+    window.AndroidBadge = { setCount: function(n){ window.__androidCounts.push(Number(n)); } };
+  } catch(e){}
   try {
     Object.defineProperty(navigator, 'setAppBadge', { configurable: true, value: function(n){ window.__badgeCalls.push(['set', Number(n)]); return Promise.resolve(); } });
     Object.defineProperty(navigator, 'clearAppBadge', { configurable: true, value: function(){ window.__badgeCalls.push(['clear']); return Promise.resolve(); } });
@@ -145,6 +149,8 @@ with sync_playwright() as p:
     check('bootstrap: document.title = 여름이네 작업실', page.title() == '여름이네 작업실', page.title())
     calls = page.evaluate("() => window.__badgeCalls")
     check('app badge mock: clearAppBadge called when total = 0', ['clear'] in calls, calls)
+    ac = page.evaluate("() => window.__androidCounts")
+    check('AndroidBadge mock: setCount(0) called when total = 0', 0 in ac and ac[-1] == 0, ac)
 
     # 2) 시간 표시 (그룹 메시지 포함) — 같은 사람이 연속으로 두 통 보내 grouped 생성
     ta = page.locator('#composer-input')
@@ -229,6 +235,8 @@ with sync_playwright() as p:
     check('document.title = (4) 여름이네 작업실', page.title() == '(4) 여름이네 작업실', page.title())
     calls = page.evaluate("() => window.__badgeCalls")
     check('navigator.setAppBadge(4) called', ['set', 4] in calls, calls)
+    ac = page.evaluate("() => window.__androidCounts")
+    check('AndroidBadge mock: setCount(4) called for positive total', 4 in ac and ac[-1] == 4, ac)
 
     # 접힌 작업실 헤더에도 합계 배지가 남는지
     page.locator('[data-ws-toggle="g_nyamkong"]').click(); page.wait_for_timeout(150)
@@ -256,6 +264,8 @@ with sync_playwright() as p:
           page.locator('.ws-scroll .unread-badge').count() == 0 and page.title() == '여름이네 작업실', page.title())
     calls = page.evaluate("() => window.__badgeCalls")
     check('navigator.clearAppBadge() called when back to 0', ['clear'] in calls, calls)
+    ac = page.evaluate("() => window.__androidCounts")
+    check('AndroidBadge mock: setCount(0) called again when back to 0', ac.count(0) >= 1 and ac[-1] == 0, ac)
 
     # 99+ 상한
     s = read_state(page)
@@ -270,6 +280,8 @@ with sync_playwright() as p:
     check('99+ cap: title shows (120)', page.title() == '(120) 여름이네 작업실', page.title())
     calls = page.evaluate("() => window.__badgeCalls")
     check('setAppBadge(120) called', ['set', 120] in calls, calls)
+    ac = page.evaluate("() => window.__androidCounts")
+    check('AndroidBadge mock: setCount(120) called (no 99+ cap)', 120 in ac and ac[-1] == 120, ac)
     page.locator('.chan[data-ch="c_notice"]').click(); page.wait_for_timeout(300)
     check('99+ cleared after opening channel',
           page.locator('.ws-scroll .unread-badge').count() == 0 and page.title() == '여름이네 작업실', page.title())
@@ -380,6 +392,8 @@ with sync_playwright() as p:
           hb.is_visible() and hb.inner_text() == '4', hb.inner_text() if hb.count() else 'none')
     calls = pg.evaluate("() => window.__badgeCalls")
     check('mobile 390: setAppBadge(4) called', ['set', 4] in calls, calls)
+    acm = pg.evaluate("() => window.__androidCounts")
+    check('mobile 390: AndroidBadge.setCount(4) called', 4 in acm and acm[-1] == 4, acm)
     pg.screenshot(path=OUT + 'yeoreum_ws_ux_mobile_time_unread.png')
     check('mobile time/unread screenshot saved', os.path.exists(OUT + 'yeoreum_ws_ux_mobile_time_unread.png'))
 

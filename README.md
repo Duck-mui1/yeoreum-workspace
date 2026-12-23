@@ -30,7 +30,7 @@ icons/                  PWA 아이콘 (icon-192 · icon-512 · icon-maskable-512
 Android Chrome · iPhone Safari · PC Chrome/Edge 에서 **홈 화면에 추가 / 앱으로 설치**하면 주소창 없이 standalone 앱으로 열립니다.
 - Android·PC: 주소창 설치 안내, 또는 브라우저가 설치를 지원하면 상단바에 나타나는 ↓ 설치 버튼
 - iPhone: Safari 공유 → **홈 화면에 추가**
-- 서비스 워커(`sw.js`)는 `index.html`·`js/config.js`·`manifest.json`·아이콘(정적 앱 셸)만 캐시하며, Supabase RPC/REST와 Cloudflare R2(다른 출처)는 가로채지도 캐시하지도 않습니다. 캐시 이름(`yeoreum-ws-v7`)을 올리면 구 캐시는 자동 삭제됩니다. 새 버전이 배포되면 열려 있던 화면은 서비스 워커 업데이트를 감지해 **자동으로 새로고침**됩니다(입력 중·첨부·모달 열림 등 작업 중이면 미루고, 쓰던 글은 새 화면에서도 그대로 남습니다).
+- 서비스 워커(`sw.js`)는 `index.html`·`js/config.js`·`manifest.json`·아이콘(정적 앱 셸)만 캐시하며, Supabase RPC/REST와 Cloudflare R2(다른 출처)는 가로채지도 캐시하지도 않습니다. 캐시 이름(`yeoreum-ws-v8`)을 올리면 구 캐시는 자동 삭제됩니다. 새 버전이 배포되면 열려 있던 화면은 서비스 워커 업데이트를 감지해 **자동으로 새로고침**됩니다(입력 중·첨부·모달 열림 등 작업 중이면 미루고, 쓰던 글은 새 화면에서도 그대로 남습니다).
 
 ### 🔔 웹 푸시 알림 · 앱 아이콘 배지
 - 입장한 뒤 톱바의 **종 아이콘**(알림 켜기/끄기)을 눌러 알림을 허용하면, 앱을 완전히 닫아 둔 폰에도 새 메시지 푸시가 도착합니다.
