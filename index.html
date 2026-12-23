@@ -1724,6 +1724,7 @@ function setChannelMuted(chId, on){
   const list = mutedChannels().filter(function(x){ return x !== chId; });
   if(on) list.push(chId);
   try{ localStorage.setItem(MUTE_KEY, JSON.stringify(list)); }catch(e){}
+  if(typeof syncMuteToSW === 'function') syncMuteToSW();
 }
 
 function unreadCountOfChannel(chId){
@@ -2487,7 +2488,9 @@ async function sendMessage(){
           attachments.push(await uploadAttFile(p, ch));
         } catch(err){
           p.status = 'error'; p.error = (err && err.message) || '업로드 실패'; p.progress = 0; renderAttachChips();
-          toast('⚠️ ' + p.name + ' — ' + p.error);
+          const emsg = String(p.error || '');
+          const friendly = /UNSUPPORTED_TYPE|허용되지 않은 형식/.test(emsg) ? '이 형식은 아직 서버에서 받지 않아요(지금은 사진·영상만). 파일 첨부가 열리면 바로 됩니다' : emsg;
+          toast('⚠️ ' + p.name + ' — ' + friendly);
           return;
         }
       }
@@ -2516,6 +2519,7 @@ function closePanel(){ ui.panelOpen = false; $('#rightpanel').classList.remove('
 function selectChannel(id){
   const ch = api.selectChannel(id); if(!ch) return;
   closeMenus(); closeMention(); renderAll(true);
+  if(typeof syncViewStateToSW === 'function') syncViewStateToSW();
   if(window.innerWidth <= 760) closeDrawer();
 }
 function jumpToWorkspace(wsId){
@@ -3275,6 +3279,7 @@ function bindEvents(){
   /* 채팅 자동 스크롤(최신 글 고정) + 탭 복귀/포커스 시 읽음·배지 갱신 */
   setupChatAutoScroll();
   document.addEventListener('visibilitychange', function(){
+    if(typeof syncViewStateToSW === 'function') syncViewStateToSW();
     if(document.visibilityState !== 'visible') return;
     refreshUnreadUI();
     if(CONFIG.MODE === 'supabase' && api.authed){
@@ -3282,7 +3287,9 @@ function bindEvents(){
       if(typeof api.refreshOtherChannelsNow === 'function') api.refreshOtherChannelsNow();
     }
   });
+  window.addEventListener('blur', function(){ if(typeof syncViewStateToSW === 'function') syncViewStateToSW(); });
   window.addEventListener('focus', function(){
+    if(typeof syncViewStateToSW === 'function') syncViewStateToSW();
     if(document.visibilityState === 'hidden') return;
     refreshUnreadUI();
     if(CONFIG.MODE === 'supabase' && api.authed && typeof api.refreshOtherChannelsNow === 'function') api.refreshOtherChannelsNow();
@@ -3615,13 +3622,43 @@ function syncBadgeToSW(total){
     else if(swReg && swReg.active) swReg.active.postMessage(msg);
   } catch(e){}
 }
+function syncMuteToSW(){
+  /* 이 기기에서 끈 채널 목록을 서비스 워커에 알린다 — 그 방은 push 가 와도 알리지 않는다. */
+  try {
+    if(!('serviceWorker' in navigator)) return;
+    const msg = { type: 'MUTE_SYNC', channels: mutedChannels() };
+    if(navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage(msg);
+    else if(swReg && swReg.active) swReg.active.postMessage(msg);
+  } catch(e){}
+}
+function syncViewStateToSW(){
+  /* 지금 보고 있는 채널·탭 상태 — 보고 있는 방의 새 글은 알림으로 띄우지 않는다. */
+  try {
+    if(!('serviceWorker' in navigator)) return;
+    const ch = currentChannel();
+    const msg = { type: 'VIEW_STATE', channel_id: ch ? ch.id : '', visible: document.visibilityState === 'visible', focused: document.hasFocus() };
+    if(navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage(msg);
+    else if(swReg && swReg.active) swReg.active.postMessage(msg);
+  } catch(e){}
+}
 function initPushUI(){
   const btn = $('#notify-toggle');
   if(btn) btn.addEventListener('click', pushToggle);
+  setTimeout(function(){ syncMuteToSW(); syncViewStateToSW(); }, 1500);
+  document.addEventListener('visibilitychange', function(){ if(document.visibilityState === 'visible') setTimeout(syncMuteToSW, 300); });
   if('serviceWorker' in navigator){
     navigator.serviceWorker.addEventListener('message', function(e){
       const d = e.data || {};
-      if(d.type === 'OPEN_CHANNEL' && d.channel_id){ selectChannel(d.channel_id); }
+      if(d.type === 'REQUEST_BADGE'){ refreshUnreadUI(); }
+      else if(d.type === 'OPEN_CHANNEL' && d.channel_id){
+        const chId = d.channel_id;
+        selectChannel(chId);
+        /* 알림을 눌러 들어온 방은 바로 읽음으로 — 목록이 아직 안 왔어도 숫자를 0으로 맞춘다 */
+        markChannelRead(chId); refreshUnreadUI();
+        if(CONFIG.MODE === 'supabase' && api.authed){
+          api.refreshAll().then(function(){ markChannelRead(chId); refreshUnreadUI(); renderAll(false); }).catch(function(){});
+        }
+      }
       else if(d.type === 'RESUBSCRIBE_PUSH' && pushWant()){ pushEnsureSubscribed(false).catch(function(){}); }
     });
   }
