@@ -1918,6 +1918,16 @@ function markChannelRead(chId){
 }
 /* v28 (준형님 12/23 23:42): 기기마다 따로 저장되는 「마지막 읽은 시각」이 새로 설치·캐시 초기화 때 비어
    모든 글이 안 읽음으로 세어지던 문제 — 앱을 열면 방 전체를 지금 시각으로 읽음 처리한다. */
+/* 화면을 처음 열었을 때도 한 번 정리한다(설치 직후·캐시 초기화 뒤 빨간 숫자가 쌓이지 않게) */
+window.addEventListener('load', function(){
+  setTimeout(function(){
+    try {
+      if(typeof markAllChannelsRead === 'function' && markAllChannelsRead()){
+        renderRail(); renderSidebar(); applyUnreadMeta(true);
+      }
+    } catch(e){}
+  }, 2500);
+});
 function markAllChannelsRead(){
   ensureReadState(); if(!readState) return false;
   const now = Date.now();
