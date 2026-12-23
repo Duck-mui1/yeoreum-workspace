@@ -2219,6 +2219,55 @@ function attKindOf(file){
   if(ATT_VIDEO_TYPES.indexOf(t) >= 0) return 'video';
   return null;
 }
+function queueAttach(file, kind){
+  if(pendingAtts.length >= 10){ toast('한 메시지에 최대 10개까지 첨부할 수 있어요'); return; }
+  pendingAtts.push({
+    id: 'a_' + uid() + uid(), file: file, kind: kind, name: file.name || (kind === 'image' ? '사진' : '영상'),
+    size: file.size || 0, objectUrl: (window.URL && URL.createObjectURL) ? URL.createObjectURL(file) : '',
+    status: 'ready', progress: 0, error: ''
+  });
+  renderAttachChips();
+}
+/* 사진은 올리기 전에 줄여서 붙인다 — 휴대폰 원본(10MB 초과)도 그대로 첨부되게 */
+const ATT_COMPRESS_AT = 2 * 1024 * 1024;
+function shrinkImage(file){
+  return new Promise(function(resolve, reject){
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    function done(out){ try { URL.revokeObjectURL(url); } catch(e){} if(out) resolve(out); else reject(new Error('shrink failed')); }
+    img.onload = function(){
+      try{
+        const nw = img.naturalWidth || img.width, nh = img.naturalHeight || img.height;
+        if(!nw || !nh){ done(null); return; }
+        const steps = [{ max: 2048, q: 0.85 }, { max: 2048, q: 0.75 }, { max: 1600, q: 0.7 }, { max: 1280, q: 0.6 }];
+        let i = 0;
+        function attempt(){
+          const st = steps[i];
+          const scale = Math.min(1, st.max / Math.max(nw, nh));
+          const w = Math.max(1, Math.round(nw * scale)), h = Math.max(1, Math.round(nh * scale));
+          const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+          const cx = cv.getContext('2d');
+          if(!cx){ done(null); return; }
+          cx.fillStyle = '#fff'; cx.fillRect(0, 0, w, h);
+          cx.drawImage(img, 0, 0, w, h);
+          cv.toBlob(function(blob){
+            if(!blob){ done(null); return; }
+            if(blob.size > ATT_LIMITS.image - 512 * 1024 && i < steps.length - 1){ i++; attempt(); return; }
+            if(blob.size >= file.size){ done(null); return; }
+            const base = String(file.name || '사진').replace(/\.[^.]*$/, '') || '사진';
+            let out = null;
+            try { out = new File([blob], base + '.jpg', { type: 'image/jpeg', lastModified: Date.now() }); }
+            catch(e){ blob.name = base + '.jpg'; out = blob; }
+            done(out);
+          }, 'image/jpeg', st.q);
+        }
+        attempt();
+      } catch(e){ done(null); }
+    };
+    img.onerror = function(){ done(null); };
+    img.src = url;
+  });
+}
 function addAttachFiles(fileList){
   const files = Array.from(fileList || []);
   if(!files.length) return;
@@ -2226,15 +2275,20 @@ function addAttachFiles(fileList){
   files.forEach(function(file){
     const kind = attKindOf(file);
     if(!kind){ toast('JPG·PNG·WEBP·GIF 이미지, MP4·WEBM·MOV 영상만 첨부할 수 있어요'); return; }
+    if(kind === 'image' && file.size > ATT_COMPRESS_AT){
+      shrinkImage(file).then(function(small){
+        if(small){ queueAttach(small, 'image'); return; }
+        if(file.size > ATT_LIMITS.image){ toast('이미지는 10MB 이하만 올릴 수 있어요'); return; }
+        queueAttach(file, 'image');
+      }).catch(function(){
+        if(file.size > ATT_LIMITS.image){ toast('이미지는 10MB 이하만 올릴 수 있어요'); return; }
+        queueAttach(file, 'image');
+      });
+      return;
+    }
     if(file.size > ATT_LIMITS[kind]){ toast((kind === 'image' ? '이미지는 10MB' : '영상은 50MB') + ' 이하만 올릴 수 있어요'); return; }
-    if(pendingAtts.length >= 10){ toast('한 메시지에 최대 10개까지 첨부할 수 있어요'); return; }
-    pendingAtts.push({
-      id: 'a_' + uid() + uid(), file: file, kind: kind, name: file.name || (kind === 'image' ? '사진' : '영상'),
-      size: file.size || 0, objectUrl: (window.URL && URL.createObjectURL) ? URL.createObjectURL(file) : '',
-      status: 'ready', progress: 0, error: ''
-    });
+    queueAttach(file, kind);
   });
-  renderAttachChips();
 }
 function renderAttachChips(){
   const box = $('#attach-chips'); if(!box) return;
