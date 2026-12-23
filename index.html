@@ -284,6 +284,20 @@ html[data-theme="light"] .backend-badge.on{color:#1a7340}
 .msg-author{font-weight:700;font-size:14.5px;color:var(--text)}
 .msg-time{font-size:11px;font-weight:500;color:var(--text-3);margin-left:2px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .msg-text{font-size:14.5px;line-height:1.55;color:var(--text-2);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
+.msg-quote{display:flex;flex-direction:column;gap:1px;border-left:3px solid var(--accent,#5b7cfa);background:rgba(255,255,255,.04);border-radius:0 8px 8px 0;padding:5px 9px;margin:0 0 5px;cursor:pointer;max-width:min(520px,100%)}
+.msg-quote b{font-size:11.5px;font-weight:700;color:var(--text-2);opacity:.9}
+.msg-quote span{font-size:12px;color:var(--text-3,#8b9099);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.msg-quote.missing span{font-style:italic}
+.msg-reply-btn{position:absolute;right:6px;top:-2px;opacity:0;transition:opacity .12s;background:var(--bg-elev);border:1px solid var(--border);border-radius:7px;color:var(--text-3);font-size:11px;font-weight:700;padding:3px 7px;cursor:pointer}
+.msg:hover .msg-reply-btn,.msg-reply-btn:focus{opacity:1}
+.msg-main{position:relative}
+.reply-banner{display:flex;align-items:center;gap:8px;background:var(--bg-elev);border:1px solid var(--border);border-left:3px solid var(--accent,#5b7cfa);border-radius:8px;padding:6px 10px;margin:0 0 6px;font-size:12px;color:var(--text-2)}
+.reply-banner b{font-weight:700}
+.reply-banner span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-3)}
+.reply-banner button{background:none;border:0;color:var(--text-3);font-size:15px;line-height:1;cursor:pointer;padding:2px 4px}
+.chan-mute{font-size:10px;opacity:.65;margin-left:4px}
+.msg.flash{animation:msgFlash .9s ease}
+@keyframes msgFlash{0%{background:rgba(91,124,250,.18)}100%{background:transparent}}
 .msg-text a{color:#58a6ff;text-decoration:none}
 .msg-text a:hover{text-decoration:underline}
 .mention{background:var(--accent-soft);color:#c9cdfb;padding:0 3px;border-radius:3px;font-weight:600}
@@ -684,6 +698,7 @@ html[data-theme="light"] .pill-green{color:#1a7340}
     <section class="chat-scroll" id="chat-scroll" aria-label="메시지"><div class="messages" id="messages"></div></section>
     <footer class="composer" id="composer">
       <div class="mention-popup" id="mention-popup" role="listbox" hidden></div>
+      <div class="reply-banner" id="reply-banner" hidden></div>
       <div class="attach-chips" id="attach-chips" aria-label="첨부할 사진·영상" hidden></div>
       <div class="composer-box" id="composer-box">
         <button class="icon-btn attach-btn" id="attach-btn" type="button" data-ic="plus" aria-label="사진·영상 첨부" title="사진·영상 첨부"></button>
@@ -1452,14 +1467,16 @@ class SupabaseAdapter {
 
   /* ---- messages ---- */
   listMessages(chId){ return (this.state.messages[chId] || []).slice().sort(function(a,b){ return a.ts - b.ts; }); }
-  sendMessage(chId, text, authorId, attachments){
+  sendMessage(chId, text, authorId, attachments, replyTo){
     const s = this.state; const id = newId('m_');
     const atts = Array.isArray(attachments) ? attachments.slice() : [];
     const m = { id: id, author: authorId, text: text, ts: Date.now(), attachments: atts };
+    if(replyTo) m.reply_to = replyTo;
     (s.messages[chId] = s.messages[chId] || []).push(m);
     const self = this;
     const params = { p_channel_id: chId, p_text: text, p_id: id };
     if(atts.length) params.p_attachments = atts;
+    if(replyTo) params.p_reply_to = replyTo;
     this._call('ws_send_message', params, function(row){
       if(row && row.created_at) m.ts = msOf(row.created_at);
       self._later(function(){ self.refreshAll().catch(function(){}); });
@@ -1693,8 +1710,19 @@ function readBaselineOf(chId){
   if(typeof t === 'number' && isFinite(t)) return t;
   return readState.bootAt || 0;
 }
+/* ===== 채팅방 알림 끄기(이 기기에만 저장) ===== */
+const MUTE_KEY = 'yeoreum-workspace-muted';
+function mutedChannels(){ try{ const v = JSON.parse(localStorage.getItem(MUTE_KEY) || '[]'); return Array.isArray(v) ? v : []; }catch(e){ return []; } }
+function isChannelMuted(chId){ return mutedChannels().indexOf(chId) >= 0; }
+function setChannelMuted(chId, on){
+  const list = mutedChannels().filter(function(x){ return x !== chId; });
+  if(on) list.push(chId);
+  try{ localStorage.setItem(MUTE_KEY, JSON.stringify(list)); }catch(e){}
+}
+
 function unreadCountOfChannel(chId){
   if(!readState) return 0;
+  if(isChannelMuted(chId)) return 0;
   const s = api.state;
   const ch = (s.channels || []).find(function(c){ return c.id === chId; });
   if(!ch || ch.archived) return 0;
@@ -1842,6 +1870,7 @@ function chanRowHtml(c, map){
   return '<div class="chan ' + (active ? 'active' : '') + '" role="button" tabindex="0" data-ch="' + c.id + '" aria-current="' + (active ? 'page' : 'false') + '">' +
     '<span class="hash">' + ICON.hash + '</span><span class="name">' + esc(c.name) + '</span>' + unreadBadgeHtml(unread) +
     (c.fixed ? '' : '<button class="icon-btn more" data-ch-menu="' + c.id + '" title="채팅방 메뉴" aria-label="' + esc(c.name) + ' 채팅방 메뉴">' + ICON.dots + '</button>') +
+    (isChannelMuted(c.id) ? '<span class="chan-mute" title="알림 꺼짐">🔕</span>' : '') +
     '</div>';
 }
 function archChanRowHtml(c){
@@ -2052,6 +2081,8 @@ function renderMessages(scroll){
   }
   const msgs = api.listMessages(ch.id);
   if(!msgs.length){ box.innerHTML = introHtml(ch); if(forceBottom) scheduleScrollBottom(); return; }
+  const byId = {};
+  msgs.forEach(function(m){ byId[m.id] = m; });
   let html = ''; let prev = null;
   msgs.forEach(function(m){
     const d = new Date(m.ts);
@@ -2063,18 +2094,29 @@ function renderMessages(scroll){
     const grouped = !!(prev && prev.author === m.author && (m.ts - prev.ts) < 5 * 60000);
     const textHtml = (m.text && String(m.text).trim()) ? '<div class="msg-text">' + renderText(m.text) + '</div>' : '';
     const attHtml = attachmentsHtml(m.attachments);
+    let quoteHtml = '';
+    if(m.reply_to){
+      const src = byId[m.reply_to];
+      if(src){
+        const sm = identityMeta(src.author);
+        quoteHtml = '<div class="msg-quote" data-quote-jump="' + esc(m.reply_to) + '"><b>' + esc(sm.name) + '</b><span>' + esc(quoteOneLine(src)) + '</span></div>';
+      } else {
+        quoteHtml = '<div class="msg-quote missing"><b>답변</b><span>원문을 찾을 수 없음</span></div>';
+      }
+    }
+    const replyBtn = '<button type="button" class="msg-reply-btn" data-reply="' + esc(m.id) + '" title="이 글에 답변">답변</button>';
     if(grouped){
       html += '<div class="msg grouped" data-id="' + m.id + '">' +
         '<time class="gutter-time" datetime="' + isoOf(m.ts) + '">' + fmtGutterTime(m.ts) + '</time><div class="msg-avatar-spacer"></div>' +
-        '<div class="msg-main">' + textHtml + attHtml + '</div></div>';
+        '<div class="msg-main">' + replyBtn + quoteHtml + textHtml + attHtml + '</div></div>';
     } else {
       html += '<div class="msg" data-id="' + m.id + '">' +
         '<div class="msg-avatar">' + avatarHtml(meta, { size: 38 }) + '</div>' +
-        '<div class="msg-main">' +
+        '<div class="msg-main">' + replyBtn +
           '<div class="msg-head"><span class="msg-author">' + esc(meta.name) + '</span>' + badgeHtml(meta) +
             (meta.kind === 'human' && meta.role === '관리자' ? '<span class="role-tag">관리자</span>' : '') +
             '<time class="msg-time" datetime="' + isoOf(m.ts) + '">' + fmtTime(m.ts) + '</time></div>' +
-          textHtml + attHtml +
+          quoteHtml + textHtml + attHtml +
         '</div></div>';
     }
     prev = m;
@@ -2385,6 +2427,37 @@ function restoreComposer(chId, text, atts){
   }catch(e){}
 }
 
+/* ===== 답변(인용) ===== */
+let replyTarget = null;
+function findMsgById(id){
+  const ch = currentChannel(); if(!ch || !id) return null;
+  const msgs = api.listMessages(ch.id);
+  for(let i = 0; i < msgs.length; i++){ if(msgs[i].id === id) return msgs[i]; }
+  return null;
+}
+function quoteOneLine(m){
+  const t = (m && m.text ? String(m.text).replace(/\s+/g, ' ').trim() : '');
+  if(t) return t.length > 60 ? t.slice(0, 60) + '…' : t;
+  const a = (m && m.attachments && m.attachments.length) ? m.attachments[0] : null;
+  return a ? (a.type === 'video' ? '🎬 영상' : '🖼 사진') : '(내용 없음)';
+}
+function setReplyTarget(id){
+  const m = findMsgById(id);
+  replyTarget = m ? { id: m.id, author: m.author, text: quoteOneLine(m) } : null;
+  renderReplyBanner();
+  const ta = $('#composer-input'); if(ta) ta.focus();
+}
+function clearReplyTarget(){ replyTarget = null; renderReplyBanner(); }
+function renderReplyBanner(){
+  const box = $('#reply-banner'); if(!box) return;
+  if(!replyTarget){ box.hidden = true; box.innerHTML = ''; return; }
+  const meta = identityMeta(replyTarget.author);
+  box.hidden = false;
+  box.innerHTML = '<b>' + esc(meta.name) + '</b><span>' + esc(replyTarget.text) + '</span>' +
+    '<button type="button" id="reply-cancel" aria-label="답변 취소" title="답변 취소">×</button>';
+  const btn = $('#reply-cancel'); if(btn) btn.addEventListener('click', clearReplyTarget);
+}
+
 async function sendMessage(){
   const ch = currentChannel(); if(!ch || attUploading) return;
   const ta = $('#composer-input'); const text = ta.value.replace(/\s+$/, '');
@@ -2407,14 +2480,16 @@ async function sendMessage(){
         }
       }
       clearPendingAtts();
-      api.sendMessage(ch.id, text, api.state.me, attachments);
+      api.sendMessage(ch.id, text, api.state.me, attachments, replyTarget ? replyTarget.id : null);
+      clearReplyTarget();
       ta.value = ''; autoGrow(ta); closeMention(); renderMessages(true); ta.focus();
     } finally {
       attUploading = false; comp.classList.remove('sending'); renderAttachChips();
     }
     return;
   }
-  api.sendMessage(ch.id, text, api.state.me, []);
+  api.sendMessage(ch.id, text, api.state.me, [], replyTarget ? replyTarget.id : null);
+  clearReplyTarget();
   ta.value = ''; autoGrow(ta); closeMention();
   renderMessages(true);
   ta.focus();
@@ -2461,7 +2536,9 @@ function openWorkspaceMenu(wsId, anchor){
   const ws = api.state.workspaces.find(w => w.id === wsId); if(!ws || ws.fixed) return;
   closeMenus(); (anchor.closest('.ws-head-row') || anchor).classList.add('menu-open');
   const m = document.createElement('div'); m.className = 'menu';
+  const muted = isChannelMuted(chId);
   m.innerHTML =
+    '<button data-act="mute"><span class="mi-icon">' + (muted ? '🔔' : '🔕') + '</span>' + (muted ? '알림 켜기' : '알림 끄기') + '</button>' +
     '<button data-act="rename"><span class="mi-icon">' + ICON.edit + '</span>이름 바꾸기</button>' +
     '<button data-act="add"><span class="mi-icon">' + ICON.plus + '</span>채팅방 추가</button>' +
     '<button data-act="archive"><span class="mi-icon">' + ICON.archive + '</span>보관하기 (숨김)</button>' +
@@ -2490,7 +2567,13 @@ function openChannelMenu(chId, anchor){
   m.addEventListener('click', function(e){
     const b = e.target.closest('button'); if(!b) return;
     const act = b.dataset.act; closeMenus();
-    if(act === 'rename') openRenameChannel(ch);
+    if(act === 'mute'){
+      const now = !isChannelMuted(ch.id);
+      setChannelMuted(ch.id, now);
+      renderAll(true);
+      toast(now ? ('# ' + ch.name + ' 알림을 껐습니다') : ('# ' + ch.name + ' 알림을 켰습니다'));
+    }
+    else if(act === 'rename') openRenameChannel(ch);
     else if(act === 'archive'){ api.archiveChannel(ch.id); renderAll(true); toast('# ' + ch.name + ' 채팅방 보관됨 · 채팅방 목록 아래에서 복원할 수 있어요'); }
     else if(act === 'delete') confirmDeleteChannel(ch.id);
   });
@@ -3074,6 +3157,21 @@ function bindEvents(){
   $('#close-panel').addEventListener('click', closePanel);
   $('#scrim').addEventListener('click', function(){ closeDrawer(); closePanel(); });
   /* composer */
+  const msgBox = $('#messages');
+  if(msgBox){
+    msgBox.addEventListener('click', function(e){
+      const rb = e.target.closest('[data-reply]');
+      if(rb){ e.preventDefault(); e.stopPropagation(); setReplyTarget(rb.getAttribute('data-reply')); return; }
+      const q = e.target.closest('[data-quote-jump]');
+      if(q){
+        e.preventDefault();
+        const id = q.getAttribute('data-quote-jump');
+        const el = msgBox.querySelector('.msg[data-id="' + id + '"]');
+        if(el){ el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('flash'); setTimeout(function(){ el.classList.remove('flash'); }, 900); }
+        return;
+      }
+    });
+  }
   const ta = $('#composer-input');
   ta.addEventListener('input', function(){ autoGrow(ta); updateMention(); });
   ta.addEventListener('click', updateMention);
