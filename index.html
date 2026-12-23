@@ -1466,6 +1466,10 @@ class SupabaseAdapter {
     }, function(){
       s.messages[chId] = (s.messages[chId] || []).filter(function(x){ return x.id !== id; });
       self._notify();
+      try {
+        if(typeof toast === 'function') toast('보내지 못했어요 — 잠시 뒤 다시 시도해 주세요');
+        if(typeof restoreComposer === 'function') restoreComposer(chId, text, atts);
+      } catch(e){}
     });
     return m;
   }
@@ -2219,6 +2223,12 @@ function attKindOf(file){
   const t = String((file && file.type) || '').toLowerCase();
   if(ATT_IMAGE_TYPES.indexOf(t) >= 0) return 'image';
   if(ATT_VIDEO_TYPES.indexOf(t) >= 0) return 'video';
+  /* 형식(MIME)이 비어 있거나 낯설면 확장자로 판별한다(휴대폰에서 형식이 안 실려 오는 경우) */
+  const n = String((file && file.name) || '').toLowerCase();
+  if(/\.(jpe?g|png|webp|gif|heic|heif)$/.test(n)) return 'image';
+  if(/\.(mp4|m4v|mov|webm|mkv|3gp)$/.test(n)) return 'video';
+  if(t.indexOf('image/') === 0) return 'image';
+  if(t.indexOf('video/') === 0) return 'video';
   return null;
 }
 function queueAttach(file, kind){
@@ -2356,6 +2366,25 @@ function openLightbox(url, name){
 }
 function closeLightbox(){ const el = $('#lightbox'); if(el) el.remove(); }
 
+/* 전송 실패 시 입력 내용과 첨부를 되살린다 */
+function restoreComposer(chId, text, atts){
+  try{
+    const ch = currentChannel(); if(!ch || ch.id !== chId) return;
+    const ta = $('#composer-input');
+    if(ta && !ta.value.trim() && text) { ta.value = text; autoGrow(ta); }
+    (atts || []).forEach(function(a){
+      if(!a || !a.url) return;
+      if(pendingAtts.some(function(p){ return p.url === a.url; })) return;
+      pendingAtts.push({
+        id: 'a_' + uid() + uid(), file: null, kind: a.type === 'video' ? 'video' : 'image',
+        name: a.name || (a.type === 'video' ? '영상' : '사진'), size: Number(a.size) || 0,
+        objectUrl: a.url, url: a.url, status: 'ready', progress: 100, error: ''
+      });
+    });
+    renderAttachChips();
+  }catch(e){}
+}
+
 async function sendMessage(){
   const ch = currentChannel(); if(!ch || attUploading) return;
   const ta = $('#composer-input'); const text = ta.value.replace(/\s+$/, '');
@@ -2367,6 +2396,7 @@ async function sendMessage(){
     const attachments = [];
     try {
       for(const p of pendingAtts.slice()){
+        if(p.url){ attachments.push({ url: p.url, type: p.kind === 'video' ? 'video' : 'image', name: p.name, size: p.size || 0, contentType: p.contentType || '', key: p.key || '' }); continue; }
         p.status = 'uploading'; p.progress = 0; p.error = ''; renderAttachChips();
         try {
           attachments.push(await uploadAttFile(p, ch));
