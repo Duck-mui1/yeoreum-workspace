@@ -264,7 +264,8 @@ html[data-theme="light"] .backend-badge.on{color:#1a7340}
 .notify-btn.blocked{opacity:.5}
 @media (max-width:400px){ .notify-btn{width:26px;height:26px} }
 @media (max-width:400px){ .install-btn{width:26px;height:26px} }
-.panel-count{display:inline-flex;align-items:center;justify-content:center;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--green);color:#fff;font-size:10px;font-weight:800}
+/* v26 (준형님 12/23 22:42): 이 숫자는 온라인 AI 수입니다 — 안 읽은 글 배지(초록)와 헷갈리지 않게 중립색으로 */
+.panel-count{display:inline-flex;align-items:center;justify-content:center;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--bg-hover);color:var(--text-3);font-size:10px;font-weight:800}
 /* 안 읽은 새 글 빨간 숫자 배지 (채널 · 작업실 헤더 · 레일 · 모바일 햄버거) */
 .unread-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--red);color:#fff;font-size:10.5px;font-weight:800;line-height:1;letter-spacing:0;white-space:nowrap;flex-shrink:0;font-variant-numeric:tabular-nums}
 .chan .unread-badge{margin-left:2px}
@@ -1928,10 +1929,10 @@ function unreadBadgeHtml(n, extraClass){
   const label = n > 99 ? '99+' : String(n);
   return '<span class="unread-badge' + (extraClass ? ' ' + extraClass : '') + '" data-unread="' + n + '" aria-label="안 읽은 메시지 ' + n + '개">' + label + '</span>';
 }
-function updateDocumentBadge(total){
+function updateDocumentBadge(total, force){
   const title = total > 0 ? '(' + total + ') 여름이네 작업실' : '여름이네 작업실';
   if(document.title !== title) document.title = title;
-  if(total === lastAppBadgeTotal) return;
+  if(total === lastAppBadgeTotal && !force) return;
   lastAppBadgeTotal = total;
   try {
     if(total > 0){
@@ -1962,10 +1963,10 @@ function updateDrawerBadge(total){
     b.hidden = false;
   } else if(b){ b.hidden = true; }
 }
-function applyUnreadMeta(){
+function applyUnreadMeta(force){
   const total = totalUnreadOf(unreadMap());
   updateDrawerBadge(total);
-  updateDocumentBadge(total);
+  updateDocumentBadge(total, force);
 }
 function refreshUnreadUI(){
   syncActiveRead();
@@ -2079,7 +2080,8 @@ function renderTopbar(){
   let stack = online.slice(0, 4).map(a => avatarHtml(a, { size: 26, presence: true, online: true, pulse: false, ring: 'chat' })).join('');
   if(online.length > 4) stack += '<span class="stack-more">+' + (online.length - 4) + '</span>';
   $('#avatar-stack').innerHTML = stack;
-  $('#panel-count').textContent = online.length;
+  const pc = $('#panel-count');
+  if(pc){ pc.textContent = online.length; pc.title = '지금 접속 중인 AI ' + online.length + '명'; }
   const me = identityMeta(s.me);
   const meOn = me.kind === 'ai' && isOnline(me.id);
   $('#identity-chip').innerHTML = avatarHtml(me, { size: 24, presence: me.kind === 'ai', online: meOn, pulse: false, ring: 'elev' }) +
@@ -3590,6 +3592,12 @@ function setupSWUpdate(){
   document.addEventListener('visibilitychange', function(){
     if(document.hidden && swPendingReload){ swTryReload(); return; }
     swCheckUpdate();
+    /* v26: 앱으로 돌아오면 안읽음을 다시 계산해 배지를 실제 안읽음과 맞춘다(유령 배지 방지) */
+    if(!document.hidden){
+      setTimeout(function(){
+        try { if(typeof refreshUnreadUI === 'function'){ syncActiveRead(); renderRail(); renderSidebar(); applyUnreadMeta(true); } } catch(e){}
+      }, 300);
+    }
   });
   window.addEventListener('focus', swCheckUpdate);
   window.addEventListener('pageshow', swCheckUpdate);
