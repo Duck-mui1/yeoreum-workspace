@@ -41,6 +41,9 @@ const VIDEO_TYPES = {
 };
 const DOC_TYPES = {
   'text/csv': 'csv',
+  'application/csv': 'csv',
+  'text/comma-separated-values': 'csv',
+  'application/vnd.ms-excel': 'csv',
   'text/plain': 'txt',
   'application/json': 'json',
   'application/pdf': 'pdf',
