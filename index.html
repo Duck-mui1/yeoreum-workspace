@@ -1992,6 +1992,17 @@ function fmtBytes(n){
   if(n < 1024 * 1024) return (n / 1024).toFixed(0) + 'KB';
   return (n / 1024 / 1024).toFixed(1) + 'MB';
 }
+/* 서버가 첨부 type 을 image/video 로만 돌려주는 경우가 있어, 파일은 형식·확장자로 판별한다 */
+function attRenderKind(a){
+  const t = String((a && a.type) || '').toLowerCase();
+  const ct = String((a && a.contentType) || '').toLowerCase();
+  const n = String((a && a.name) || '').toLowerCase();
+  if(t === 'video') return 'video';
+  if(t === 'file') return 'file';
+  if(/\.(csv|txt|pdf|zip)$/.test(n)) return 'file';
+  if(ct === 'text/csv' || ct === 'application/csv' || ct === 'text/plain' || ct === 'application/pdf' || ct === 'application/zip' || ct === 'application/x-zip-compressed') return 'file';
+  return 'image';
+}
 function attachmentsHtml(list){
   if(!Array.isArray(list) || !list.length) return '';
   let out = '';
@@ -1999,9 +2010,10 @@ function attachmentsHtml(list){
     const url = a ? safeMediaUrl(a.url) : '';
     if(!url) return;
     const name = esc((a && a.name) || '첨부');
-    if(a.type === 'video'){
+    const kind = attRenderKind(a);
+    if(kind === 'video'){
       out += '<div class="msg-att msg-att-video"><video class="msg-video" src="' + esc(url) + '" controls playsinline preload="metadata" aria-label="' + name + '"></video></div>';
-    } else if(a.type === 'file'){
+    } else if(kind === 'file'){
       out += '<a class="msg-att msg-att-file" href="' + esc(url) + '" target="_blank" rel="noopener" download="' + name + '"><span class="msg-file-ico">📄</span><span class="msg-file-meta"><b>' + name + '</b><span>' + (Number(a.size) ? fmtBytes(a.size) : '파일') + '</span></span></a>';
     } else {
       out += '<button type="button" class="msg-att msg-att-image" data-lightbox="' + esc(url) + '" data-lightbox-name="' + name + '" aria-label="사진 크게 보기: ' + name + '"><img class="msg-img" src="' + esc(url) + '" alt="' + name + '" loading="lazy" decoding="async"></button>';
@@ -2452,7 +2464,8 @@ function quoteOneLine(m){
   const t = (m && m.text ? String(m.text).replace(/\s+/g, ' ').trim() : '');
   if(t) return t.length > 60 ? t.slice(0, 60) + '…' : t;
   const a = (m && m.attachments && m.attachments.length) ? m.attachments[0] : null;
-  return a ? (a.type === 'video' ? '🎬 영상' : (a.type === 'file' ? '📄 파일' : '🖼 사진')) : '(내용 없음)';
+  const k = a ? attRenderKind(a) : '';
+  return a ? (k === 'video' ? '🎬 영상' : (k === 'file' ? '📄 파일' : '🖼 사진')) : '(내용 없음)';
 }
 function setReplyTarget(id){
   const m = findMsgById(id);
