@@ -2744,6 +2744,20 @@ window.addEventListener('popstate', function(ev){
   /* 채팅방 안이면 목록(탭)이 보이는 화면까지 올라옵니다. */
   if(window.innerWidth <= 760){ openDrawer(true); return; }
 });
+
+/* v33 (준형님 12/24 08:49): 앱(WebView) 안에서는 화면 이력이 안 쌓여 뒤로가기가 한 단계 못 가고 앱만 꺼졌다.
+   앱이 뒤로가기를 누를 때 window.wsBack() 을 불러 「한 단계 되돌렸으면 1 / 더 되돌릴 게 없으면 0」을 받아 간다.
+   순서: 사진 → 채팅방 → 방 목록 → 0(앱이 「한 번 더 누르면 종료」로 처리). */
+window.WEB_VER = 'v33';
+window.wsBack = function(){
+  try{
+    if(document.querySelector('#lightbox')){ closeLightbox(true); return 1; }
+    if(ui.panelOpen){ closePanel(); return 1; }
+    if(ui.drawerOpen){ closeDrawer(); return 1; }
+    if(window.innerWidth <= 760){ openDrawer(true); return 1; }
+  }catch(e){}
+  return 0;
+};
 function openDrawer(noPush){ const was = ui.drawerOpen; ui.drawerOpen = true; $('#drawer-shell').classList.add('open'); $('#scrim').classList.add('show'); if(!was && !noPush) pushNav('drawer'); }
 function closeDrawer(){ ui.drawerOpen = false; $('#drawer-shell').classList.remove('open'); if(!ui.panelOpen) $('#scrim').classList.remove('show'); }
 function openPanel(){ const was = ui.panelOpen; ui.panelOpen = true; $('#rightpanel').classList.add('open'); $('#scrim').classList.add('show'); if(!was) pushNav('panel'); }
