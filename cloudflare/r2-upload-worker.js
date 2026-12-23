@@ -1,6 +1,6 @@
 /* ================================================================
    여름이네 작업실 — Cloudflare Worker
-   (R2 사진·영상 업로드 + Web Push 발송)
+   (R2 사진·영상·문서 업로드 + Web Push 발송)
    ----------------------------------------------------------------
    · POST /upload      : 여름이네 작업실 토큰(X-WS-Token)을 Supabase ws_auth_check 로
                          확인한 뒤 R2 버킷에 저장하고 공개 URL 을 돌려줍니다.
@@ -39,9 +39,26 @@ const VIDEO_TYPES = {
   'video/webm': 'webm',
   'video/quicktime': 'mov'
 };
+const DOC_TYPES = {
+  'text/csv': 'csv',
+  'text/plain': 'txt',
+  'application/json': 'json',
+  'application/pdf': 'pdf',
+  'application/zip': 'zip',
+  'application/x-zip-compressed': 'zip'
+};
+/* Content-Type 이 비었거나 application/octet-stream 일 때는 이 확장자만 문서로 허용한다 */
+const DOC_EXT_TYPES = {
+  csv: 'text/csv',
+  txt: 'text/plain',
+  json: 'application/json',
+  pdf: 'application/pdf',
+  zip: 'application/zip'
+};
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;   /* 10MB */
 const MAX_VIDEO_BYTES = 50 * 1024 * 1024;   /* 50MB */
+const MAX_DOC_BYTES = 10 * 1024 * 1024;     /* 10MB */
 const MAX_KEY_LENGTH = 400;
 const CACHE_CONTROL = 'public, max-age=31536000, immutable';
 
@@ -181,19 +198,32 @@ async function handleUpload(request, env, url, origin, allowed) {
     return json({ ok: false, error: 'BAD_REQUEST', message: 'file 필드가 필요합니다' }, 400, origin, allowed);
   }
 
-  const contentType = String(file.type || '').toLowerCase().split(';')[0].trim();
-  const isImage = Object.prototype.hasOwnProperty.call(IMAGE_TYPES, contentType);
-  const isVideo = Object.prototype.hasOwnProperty.call(VIDEO_TYPES, contentType);
-  if (!isImage && !isVideo) {
-    return json({ ok: false, error: 'UNSUPPORTED_TYPE', message: '허용되지 않은 형식입니다 — 이미지(jpeg·png·webp·gif), 영상(mp4·webm·quicktime)' }, 415, origin, allowed);
+  let contentType = String(file.type || '').toLowerCase().split(';')[0].trim();
+  let kind = '';
+  let ext = '';
+  if (Object.prototype.hasOwnProperty.call(IMAGE_TYPES, contentType)) {
+    kind = 'image'; ext = IMAGE_TYPES[contentType];
+  } else if (Object.prototype.hasOwnProperty.call(VIDEO_TYPES, contentType)) {
+    kind = 'video'; ext = VIDEO_TYPES[contentType];
+  } else if (Object.prototype.hasOwnProperty.call(DOC_TYPES, contentType)) {
+    kind = 'file'; ext = DOC_TYPES[contentType];
+  } else if (!contentType || contentType === 'application/octet-stream') {
+    /* 브라우저·스크립트가 CSV 등을 octet-stream(또는 빈 타입)으로 보내는 경우 파일 이름 확장자로 판별 */
+    const m = /\.([a-z0-9]+)$/.exec(String(file.name || '').trim().toLowerCase());
+    const fext = m ? m[1] : '';
+    if (fext && Object.prototype.hasOwnProperty.call(DOC_EXT_TYPES, fext)) {
+      kind = 'file'; ext = fext; contentType = DOC_EXT_TYPES[fext];
+    }
+  }
+  if (!kind) {
+    return json({ ok: false, error: 'UNSUPPORTED_TYPE', message: '허용되지 않은 형식입니다 — 이미지(jpeg·png·webp·gif), 영상(mp4·webm·quicktime), 문서(csv·txt·json·pdf·zip)' }, 415, origin, allowed);
   }
   const size = Number(file.size || 0);
-  const max = isImage ? MAX_IMAGE_BYTES : MAX_VIDEO_BYTES;
+  const max = kind === 'image' ? MAX_IMAGE_BYTES : (kind === 'video' ? MAX_VIDEO_BYTES : MAX_DOC_BYTES);
   if (!size || size > max) {
-    return json({ ok: false, error: 'FILE_TOO_LARGE', message: (isImage ? '이미지는 10MB' : '영상은 50MB') + ' 이하만 올릴 수 있습니다' }, 413, origin, allowed);
+    return json({ ok: false, error: 'FILE_TOO_LARGE', message: (kind === 'image' ? '이미지는 10MB' : (kind === 'video' ? '영상은 50MB' : '문서는 10MB')) + ' 이하만 올릴 수 있습니다' }, 413, origin, allowed);
   }
 
-  const ext = isImage ? IMAGE_TYPES[contentType] : VIDEO_TYPES[contentType];
   const workspace = cleanId(form.get('workspace_id'), 'default');
   const channel = cleanId(form.get('channel_id'), 'general');
   const now = new Date();
@@ -218,7 +248,7 @@ async function handleUpload(request, env, url, origin, allowed) {
   return json({
     ok: true,
     url: fileUrl,
-    type: isImage ? 'image' : 'video',
+    type: kind,
     name: String(file.name || ('attachment.' + ext)).slice(0, 200),
     size: size,
     contentType: contentType,
