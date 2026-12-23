@@ -2545,15 +2545,27 @@ async function sendMessage(){
 
 /* ================= NAV / DRAWER / PANEL ================= */
 const ui = { drawerOpen: false, panelOpen: false };
-function openDrawer(){ ui.drawerOpen = true; $('#drawer-shell').classList.add('open'); $('#scrim').classList.add('show'); }
+/* v21 (준형님 12/23 19:12): 뒤로가기가 「탭(목록)이 보이는 화면」까지 올라오게 합니다.
+   화면을 열 때마다 기록을 쌓고, 뒤로가기(popstate)에서 하나씩 되돌립니다.
+   되돌릴 것이 없으면 안드로이드 앱이 「한 번 더 누르면 닫힘」으로 처리합니다. */
+function pushNav(kind, id){ try { history.pushState({ wsNav: kind, id: id || null }, ''); } catch(e){} }
+window.addEventListener('popstate', function(ev){
+  if(ui.panelOpen){ closePanel(); return; }
+  if(ui.drawerOpen){ closeDrawer(); return; }
+  /* 채팅방 안이면 목록(탭)이 보이는 화면까지 올라옵니다. */
+  if(window.innerWidth <= 760){ openDrawer(true); return; }
+});
+function openDrawer(noPush){ const was = ui.drawerOpen; ui.drawerOpen = true; $('#drawer-shell').classList.add('open'); $('#scrim').classList.add('show'); if(!was && !noPush) pushNav('drawer'); }
 function closeDrawer(){ ui.drawerOpen = false; $('#drawer-shell').classList.remove('open'); if(!ui.panelOpen) $('#scrim').classList.remove('show'); }
-function openPanel(){ ui.panelOpen = true; $('#rightpanel').classList.add('open'); $('#scrim').classList.add('show'); }
+function openPanel(){ const was = ui.panelOpen; ui.panelOpen = true; $('#rightpanel').classList.add('open'); $('#scrim').classList.add('show'); if(!was) pushNav('panel'); }
 function closePanel(){ ui.panelOpen = false; $('#rightpanel').classList.remove('open'); if(!ui.drawerOpen) $('#scrim').classList.remove('show'); }
 function selectChannel(id){
+  const prev = api.state.activeChannel;
   const ch = api.selectChannel(id); if(!ch) return;
   closeMenus(); closeMention(); renderAll(true);
   if(typeof syncViewStateToSW === 'function') syncViewStateToSW();
   if(window.innerWidth <= 760) closeDrawer();
+  if(prev !== id) pushNav('ch', id);
 }
 function jumpToWorkspace(wsId){
   const s = api.state; const ws = s.workspaces.find(w => w.id === wsId && !w.archived); if(!ws) return;
