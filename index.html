@@ -1311,7 +1311,7 @@ class SupabaseAdapter {
           if(!cur.nameRegistry[aid]){
             cur.nameRegistry[aid] = { name: m.author_name || '알 수 없음', kind: m.author_role === 'admin' ? 'human' : 'ai', badge: m.author_role === 'admin' ? '사람' : 'AI', role: m.author_role === 'admin' ? '관리자' : '', color: ['#64748b', '#94a3b8'] };
           }
-          return { id: m.id, author: aid, text: m.text || '', ts: msOf(m.created_at), attachments: Array.isArray(m.attachments) ? m.attachments : [] };
+          return { id: m.id, author: aid, text: m.text || '', ts: msOf(m.created_at), attachments: Array.isArray(m.attachments) ? m.attachments : [], reply_to: m.reply_to || null };
         });
         const prev = (cur.messages && cur.messages[c.id]) || [];
         const prevSig = prev.map(function(m){ return m.id + ':' + m.ts; }).join('|');
@@ -1362,7 +1362,7 @@ class SupabaseAdapter {
         if(!nameRegistry[aid]){
           nameRegistry[aid] = { name: m.author_name || '알 수 없음', kind: m.author_role === 'admin' ? 'human' : 'ai', badge: m.author_role === 'admin' ? '사람' : 'AI', role: m.author_role === 'admin' ? '관리자' : '', color: ['#64748b','#94a3b8'] };
         }
-        return { id: m.id, author: aid, text: m.text || '', ts: msOf(m.created_at), attachments: Array.isArray(m.attachments) ? m.attachments : [] };
+        return { id: m.id, author: aid, text: m.text || '', ts: msOf(m.created_at), attachments: Array.isArray(m.attachments) ? m.attachments : [], reply_to: m.reply_to || null };
       });
       tasksByCh[channel.id] = (channel.tasks || []).map(function(t){ return { id: t.id, text: t.text, done: !!t.done, ts: msOf(t.created_at) }; });
       resByCh[channel.id] = (channel.resources || []).map(function(r){ return { id: r.id, title: r.title, url: r.url || '', note: r.note || '', ts: msOf(r.created_at) }; });
@@ -1915,6 +1915,20 @@ function markChannelRead(chId){
     return true;
   }
   return false;
+}
+/* v28 (준형님 12/23 23:42): 기기마다 따로 저장되는 「마지막 읽은 시각」이 새로 설치·캐시 초기화 때 비어
+   모든 글이 안 읽음으로 세어지던 문제 — 앱을 열면 방 전체를 지금 시각으로 읽음 처리한다. */
+function markAllChannelsRead(){
+  ensureReadState(); if(!readState) return false;
+  const now = Date.now();
+  let changed = false;
+  (api.state.channels || []).forEach(function(c){
+    if(c.archived) return;
+    const cur = readState.channels[c.id] || 0;
+    if(now > cur){ readState.channels[c.id] = now; changed = true; }
+  });
+  if(changed) saveReadState();
+  return changed;
 }
 function syncActiveRead(){
   ensureReadState();
@@ -3613,7 +3627,10 @@ function setupSWUpdate(){
     /* v26: 앱으로 돌아오면 안읽음을 다시 계산해 배지를 실제 안읽음과 맞춘다(유령 배지 방지) */
     if(!document.hidden){
       setTimeout(function(){
-        try { if(typeof refreshUnreadUI === 'function'){ syncActiveRead(); renderRail(); renderSidebar(); applyUnreadMeta(true); } } catch(e){}
+        try {
+          if(typeof markAllChannelsRead === 'function') markAllChannelsRead();
+          if(typeof refreshUnreadUI === 'function'){ syncActiveRead(); renderRail(); renderSidebar(); applyUnreadMeta(true); }
+        } catch(e){}
       }, 300);
     }
   });
