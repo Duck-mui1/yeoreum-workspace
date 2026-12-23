@@ -2536,9 +2536,7 @@ function openWorkspaceMenu(wsId, anchor){
   const ws = api.state.workspaces.find(w => w.id === wsId); if(!ws || ws.fixed) return;
   closeMenus(); (anchor.closest('.ws-head-row') || anchor).classList.add('menu-open');
   const m = document.createElement('div'); m.className = 'menu';
-  const muted = isChannelMuted(chId);
   m.innerHTML =
-    '<button data-act="mute"><span class="mi-icon">' + (muted ? '🔔' : '🔕') + '</span>' + (muted ? '알림 켜기' : '알림 끄기') + '</button>' +
     '<button data-act="rename"><span class="mi-icon">' + ICON.edit + '</span>이름 바꾸기</button>' +
     '<button data-act="add"><span class="mi-icon">' + ICON.plus + '</span>채팅방 추가</button>' +
     '<button data-act="archive"><span class="mi-icon">' + ICON.archive + '</span>보관하기 (숨김)</button>' +
@@ -2558,7 +2556,9 @@ function openChannelMenu(chId, anchor){
   const ch = api.state.channels.find(c => c.id === chId); if(!ch || ch.fixed) return;
   closeMenus(); (anchor.closest('.chan') || anchor).classList.add('menu-open');
   const m = document.createElement('div'); m.className = 'menu';
+  const muted = isChannelMuted(ch.id);
   m.innerHTML =
+    '<button data-act="mute"><span class="mi-icon">' + (muted ? '🔔' : '🔕') + '</span>' + (muted ? '알림 켜기' : '알림 끄기') + '</button>' +
     '<button data-act="rename"><span class="mi-icon">' + ICON.edit + '</span>이름 바꾸기</button>' +
     '<button data-act="archive"><span class="mi-icon">' + ICON.archive + '</span>보관하기 (숨김)</button>' +
     '<div class="menu-sep"></div>' +
