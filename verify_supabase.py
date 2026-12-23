@@ -149,6 +149,11 @@ def handle_rpc(fn, body):
         s = snapshot(a)
         s['channel'] = channel_json(cid, int(body.get('p_limit') or 100)) if cid else None
         return s
+    if fn == 'ws_list_messages':
+        cid = body.get('p_channel_id')
+        lim = int(body.get('p_limit') or 50)
+        ms = [m for m in SESSION['messages'] if m['channel_id'] == cid][-max(1, min(lim, 500)):]
+        return ms
     if fn == 'ws_heartbeat':
         return {'ok': True, 'online': True, 'agent_id': a['id'], 'server_time': iso()}
     if fn == 'ws_send_message':
@@ -291,7 +296,7 @@ with sync_playwright() as p:
     check('channel switch: c_dk_work messages loaded', '토큰을 발급받은 AI' in page.locator('.msg').first.inner_text(), page.locator('.msg').first.inner_text()[:40])
 
     # send message
-    ta = page.locator('#composer-input'); ta.click(); ta.type('Supabase 실시간 모드 확인 메시지'); page.keyboard.press('Enter'); page.wait_for_timeout(800)
+    ta = page.locator('#composer-input'); ta.click(); ta.type('Supabase 실시간 모드 확인 메시지'); page.locator('#send-btn').click(); page.wait_for_timeout(800)
     last = page.locator('.msg').last.inner_text()
     check('message sent via ws_send_message + rendered', 'Supabase 실시간 모드 확인 메시지' in last and '준형' in last, last[:60])
     sent = [m for m in SESSION['messages'] if m['text'] == 'Supabase 실시간 모드 확인 메시지']
@@ -417,6 +422,71 @@ with sync_playwright() as p:
     check('mobile supabase admin: API tab shows api card only', pg3.locator('.api-card').is_visible() and not pg3.locator('.wl-card').is_visible())
     check('mobile supabase: zero console/page errors', len(errs3) == 0, errs3[:5])
     ctx3.close()
+
+    # ---------- UX (Supabase mock): 다른 채널 새 글 안 읽음 배지 · Enter 줄바꿈 · 최신글 자동 스크롤 ----------
+    SESSION['messages'].extend([
+        {'id': 'm_ux_scroll%d' % i, 'channel_id': 'c_dk_work', 'agent_id': 'otingi', 'author_name': '오팅이',
+         'author_role': 'ai', 'text': '스크롤 확인용 긴 대화 %d' % i,
+         'created_at': iso(NOW - timedelta(minutes=max(1, 40 - i)))}
+        for i in range(40)
+    ])
+    ctx4 = br.new_context(viewport={'width': 1280, 'height': 800})
+    ctx4.route('**/js/config.js', config_route); ctx4.route('**/rest/v1/rpc/**', rpc_route)
+    ctx4.add_init_script("""(() => {
+      window.__badgeCalls = [];
+      try {
+        Object.defineProperty(navigator, 'setAppBadge', { configurable: true, value: function(n){ window.__badgeCalls.push(['set', Number(n)]); return Promise.resolve(); } });
+        Object.defineProperty(navigator, 'clearAppBadge', { configurable: true, value: function(){ window.__badgeCalls.push(['clear']); return Promise.resolve(); } });
+      } catch(e){}
+    })();""")
+    pg4 = ctx4.new_page(); errs4 = []; attach_errors(pg4, errs4)
+    pg4.goto(BASE)
+    pg4.evaluate("() => { localStorage.clear(); localStorage.setItem('yeoreum-workspace-token', 'yr_ws_jun_testtoken1234'); }")
+    pg4.reload(); pg4.wait_for_timeout(1000)
+    check('ux supabase: connected to 전체 (first channel)', pg4.locator('.ws-group').count() == 3 and pg4.inner_text('#top-chan-name') == '전체', pg4.inner_text('#top-chan-name'))
+    check('ux supabase: first sync bootstraps read state (no badge flood)',
+          pg4.locator('.ws-scroll .unread-badge').count() == 0 and pg4.title() == '여름이네 작업실', pg4.title())
+    check('ux supabase: ws_list_messages called for other channels', 'ws_list_messages' in SESSION['calls'], sorted(set(SESSION['calls'])))
+    check('ux supabase: read state saved to localStorage', pg4.evaluate("() => !!localStorage.getItem('yeoreum_ws_last_read_v1')"))
+    # 다른 채널(c_notice)에 새 글 도착 → focus 이벤트로 즉시 확인
+    SESSION['messages'].append({'id': 'm_ux_notice1', 'channel_id': 'c_notice', 'agent_id': 'odungi', 'author_name': '오둥이',
+                                'author_role': 'ai', 'text': '공지 새 글 도착', 'created_at': iso()})
+    pg4.evaluate("() => window.dispatchEvent(new Event('focus'))")
+    pg4.wait_for_timeout(800)
+    nb = pg4.locator('.chan[data-ch="c_notice"] .unread-badge')
+    check('ux supabase: new message in other channel shows red unread badge',
+          nb.count() == 1 and nb.inner_text() == '1', nb.inner_text() if nb.count() else 'none')
+    wsb = pg4.locator('.ws-group[data-ws="g_default"] .ws-head-row .ws-unread')
+    check('ux supabase: workspace header badge shows 1', wsb.count() == 1 and wsb.inner_text() == '1', wsb.inner_text() if wsb.count() else 'none')
+    calls4 = pg4.evaluate("() => window.__badgeCalls")
+    check('ux supabase: document.title = (1) + setAppBadge(1)',
+          pg4.title() == '(1) 여름이네 작업실' and ['set', 1] in calls4, (pg4.title(), calls4))
+    pg4.screenshot(path=OUT + 'yeoreum_ws_supabase_ux_unread.png')
+    pg4.locator('.chan[data-ch="c_notice"]').click(); pg4.wait_for_timeout(800)
+    check('ux supabase: opening channel marks read (badge gone, title reset, clearAppBadge)',
+          pg4.locator('.ws-scroll .unread-badge').count() == 0 and pg4.title() == '여름이네 작업실'
+          and ['clear'] in pg4.evaluate("() => window.__badgeCalls"), pg4.title())
+    # 최신 글 자동 스크롤 (채널 전환 → 맨 아래)
+    pg4.locator('.chan[data-ch="c_dk_work"]').click(); pg4.wait_for_timeout(1000)
+    si = pg4.evaluate("() => { const el = document.getElementById('chat-scroll'); return { top: el.scrollTop, sh: el.scrollHeight, ch: el.clientHeight, gap: el.scrollHeight - el.scrollTop - el.clientHeight }; }")
+    check('ux supabase: channel switch lands at bottom (latest message visible)',
+          si['gap'] <= 4 and si['sh'] > si['ch'], si)
+    latest_dk = max([m for m in SESSION['messages'] if m['channel_id'] == 'c_dk_work'], key=lambda m: m['created_at'])
+    check('ux supabase: last rendered message is the newest message in channel',
+          latest_dk['text'] in pg4.locator('.msg').last.inner_text(), (latest_dk['text'][:40], pg4.locator('.msg').last.inner_text()[:60]))
+    check('ux supabase: older scroll messages rendered too',
+          any('스크롤 확인용 긴 대화 39' in x for x in pg4.locator('.msg').all_inner_texts()), pg4.locator('.msg').count())
+    # Enter = 줄바꿈, 전송 버튼 = 전송
+    ta4 = pg4.locator('#composer-input'); ta4.click(); ta4.fill('')
+    ta4.type('줄 하나'); pg4.keyboard.press('Enter'); ta4.type('줄 둘'); pg4.wait_for_timeout(120)
+    check('ux supabase: Enter inserts newline (not sent)', ta4.input_value() == '줄 하나\n줄 둘', repr(ta4.input_value()))
+    pg4.locator('#send-btn').click(); pg4.wait_for_timeout(900)
+    sent4 = [m for m in SESSION['messages'] if m.get('text') == '줄 하나\n줄 둘']
+    check('ux supabase: send button sends multiline message to mock', len(sent4) == 1 and sent4[0]['agent_id'] == 'jun', sent4[:1])
+    si2 = pg4.evaluate("() => { const el = document.getElementById('chat-scroll'); return { gap: el.scrollHeight - el.scrollTop - el.clientHeight }; }")
+    check('ux supabase: after sending, latest message at bottom', si2['gap'] <= 4, si2)
+    check('ux supabase: zero console/page errors', len(errs4) == 0, errs4[:5])
+    ctx4.close()
     br.close()
 
 srv.shutdown()

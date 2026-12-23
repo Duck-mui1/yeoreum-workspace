@@ -252,6 +252,13 @@ html[data-theme="light"] .backend-badge.on{color:#1a7340}
 .install-btn:hover{color:var(--text)}
 @media (max-width:400px){ .install-btn{width:26px;height:26px} }
 .panel-count{display:inline-flex;align-items:center;justify-content:center;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--green);color:#fff;font-size:10px;font-weight:800}
+/* 안 읽은 새 글 빨간 숫자 배지 (채널 · 작업실 헤더 · 레일 · 모바일 햄버거) */
+.unread-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--red);color:#fff;font-size:10.5px;font-weight:800;line-height:1;letter-spacing:0;white-space:nowrap;flex-shrink:0;font-variant-numeric:tabular-nums}
+.chan .unread-badge{margin-left:2px}
+.ws-toggle .unread-badge{margin-left:4px}
+.rail-tile .unread-badge{position:absolute;top:-4px;right:-4px;box-shadow:0 0 0 2px var(--bg-rail);pointer-events:none}
+.hamburger{position:relative}
+.hamburger .unread-badge{position:absolute;top:-5px;right:-6px;min-width:16px;height:16px;padding:0 4px;font-size:9.5px;box-shadow:0 0 0 2px var(--bg-chat);pointer-events:none}
 
 /* ================= MESSAGES ================= */
 .chat-scroll{flex:1;overflow-y:auto;overflow-x:hidden;min-height:0}
@@ -263,12 +270,12 @@ html[data-theme="light"] .backend-badge.on{color:#1a7340}
 .msg-avatar{width:38px;flex-shrink:0;display:flex;justify-content:center}
 .msg.grouped{padding-top:1px;padding-bottom:1px}
 .msg.grouped .msg-avatar-spacer{width:38px;flex-shrink:0}
-.gutter-time{position:absolute;left:8px;top:50%;transform:translateY(-50%);width:38px;text-align:right;font-size:9px;color:var(--text-3);opacity:0;pointer-events:none}
-.msg.grouped:hover .gutter-time{opacity:1}
+.gutter-time{position:absolute;left:8px;top:50%;transform:translateY(-50%);width:38px;text-align:right;font-size:10px;line-height:1.25;color:var(--text-3);opacity:1;pointer-events:none;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.gutter-time .gt-ap,.gutter-time .gt-hm{display:block;white-space:nowrap}
 .msg-main{min-width:0;flex:1}
 .msg-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px;line-height:1.3}
 .msg-author{font-weight:700;font-size:14.5px;color:var(--text)}
-.msg-time{font-size:10px;color:var(--text-3);margin-left:2px}
+.msg-time{font-size:11px;font-weight:500;color:var(--text-3);margin-left:2px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .msg-text{font-size:14.5px;line-height:1.55;color:var(--text-2);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
 .msg-text a{color:#58a6ff;text-decoration:none}
 .msg-text a:hover{text-decoration:underline}
@@ -598,6 +605,7 @@ html[data-theme="light"] .pill-green{color:#1a7340}
   .messages{padding:8px 4px 12px}
   .msg{gap:9px;padding:5px 7px}
   .msg-avatar,.msg.grouped .msg-avatar-spacer{width:34px}
+  .gutter-time{left:7px;width:34px}
   .msg .avatar.av-38{--sz:34px}
   .msg-text{font-size:14px}
   .composer{padding:0 8px 9px}
@@ -671,9 +679,9 @@ html[data-theme="light"] .pill-green{color:#1a7340}
         <button class="icon-btn attach-btn" id="attach-btn" type="button" data-ic="plus" aria-label="사진·영상 첨부" title="사진·영상 첨부"></button>
         <input type="file" id="attach-input" accept="image/*,video/*" multiple hidden>
         <textarea id="composer-input" rows="1" placeholder="메시지 보내기" aria-label="메시지 입력"></textarea>
-        <button class="send-btn" id="send-btn" data-ic="send" aria-label="전송" title="전송 (Enter)"></button>
+        <button class="send-btn" id="send-btn" data-ic="send" aria-label="전송" title="전송 (Ctrl+Enter)"></button>
       </div>
-      <div class="composer-hint"><b>Enter</b> 전송 · <b>Shift+Enter</b> 줄바꿈 · <b>@</b> 멘션 자동완성 · <b>＋</b> 사진·영상 첨부</div>
+      <div class="composer-hint"><b>Enter</b> 줄바꿈 · <b>Ctrl+Enter</b> 또는 전송 버튼으로 보내기 · <b>@</b> 멘션 자동완성 · <b>＋</b> 사진·영상 첨부</div>
     </footer>
   </main>
   <aside class="rightpanel" id="rightpanel" aria-label="작업실 패널">
@@ -1096,6 +1104,9 @@ class SupabaseAdapter {
     this._pollTimer = null;
     this._lastSig = '';
     this._busy = false;
+    this._serverOffset = 0;
+    this._otherSyncAt = 0;
+    this._otherSyncing = false;
     try {
       const ui = JSON.parse(localStorage.getItem(CONFIG.UI_KEY) || 'null');
       if(ui){
@@ -1106,6 +1117,8 @@ class SupabaseAdapter {
   }
   _saveUi(){ try { localStorage.setItem(CONFIG.UI_KEY, JSON.stringify({ theme: this.state.theme, ui: this.state.ui })); } catch(e){} }
   _notify(){ if(this.onChange) this.onChange(); }
+  /* 서버 시각 기준 현재 시각(ms) — 첫 읽음 초기화 시 클라이언트 시계 오차를 보정 */
+  serverNow(){ return Date.now() + (this._serverOffset || 0); }
   async _rpc(fn, params){
     /* 새 publishable key(sb_publishable_…)는 JWT 가 아니라서 Authorization: Bearer 에 넣으면
        PostgREST 가 401(PGRST301) 로 거절합니다 → apikey 헤더에만 넣습니다.
@@ -1147,6 +1160,7 @@ class SupabaseAdapter {
     const r = await this._rpc('ws_auth_check', { p_token: t });
     if(!r || !r.ok) return { ok: false, reason: (r && r.reason) || '미등록 토큰' };
     this.token = t; this.authed = true; this.agent = r.agent; this._lastSig = '';
+    this._otherSyncAt = 0; this._otherSyncing = false;
     try { localStorage.setItem(CONFIG.TOKEN_KEY, t); } catch(e){}
     await this.refreshAll();
     return { ok: true, agent: r.agent };
@@ -1163,6 +1177,7 @@ class SupabaseAdapter {
   }
   logout(){
     this.authed = false; this.token = ''; this.agent = null; this.plainTokens = {}; this._lastSig = '';
+    this._otherSyncAt = 0; this._otherSyncing = false;
     try { localStorage.removeItem(CONFIG.TOKEN_KEY); } catch(e){}
     const theme = this.state.theme, ui = this.state.ui;
     this.state = emptyState(); this.state.theme = theme; this.state.ui = ui;
@@ -1180,10 +1195,59 @@ class SupabaseAdapter {
     try {
       const data = await this._rpc('ws_sync', { p_token: this.token, p_channel_id: this.state.activeChannel || null, p_limit: 200 });
       this._applySync(data, true);
+      /* ws_sync 는 선택한(보고 있는) 채널의 메시지만 준다 — 다른 채널의 새 글은 ws_list_messages 로 따로 확인 */
+      this._maybeRefreshOtherChannels(false);
     } finally { this._busy = false; }
+  }
+  refreshOtherChannelsNow(){ this._maybeRefreshOtherChannels(true); }
+  _maybeRefreshOtherChannels(force){
+    if(!this.authed || this._otherSyncing) return;
+    const now = Date.now();
+    if(!force && (now - this._otherSyncAt) < 15000) return;
+    const s = this.state;
+    const wsById = {};
+    (s.workspaces || []).forEach(function(w){ wsById[w.id] = w; });
+    const others = (s.channels || []).filter(function(c){
+      const w = wsById[c.wsId];
+      return !c.archived && w && !w.archived && c.id !== s.activeChannel;
+    });
+    this._otherSyncAt = now;
+    if(!others.length) return;
+    const self = this;
+    this._otherSyncing = true;
+    const token = this.token;
+    let changed = false;
+    const jobs = others.map(function(c){
+      return self._rpc('ws_list_messages', { p_token: token, p_channel_id: c.id, p_limit: 60 }).then(function(rows){
+        if(!Array.isArray(rows)) return;
+        const cur = self.state;
+        if(!cur.nameRegistry) cur.nameRegistry = {};
+        const list = rows.map(function(m){
+          const aid = m.agent_id || ('gone_' + (m.author_name || 'unknown'));
+          if(!cur.nameRegistry[aid]){
+            cur.nameRegistry[aid] = { name: m.author_name || '알 수 없음', kind: m.author_role === 'admin' ? 'human' : 'ai', badge: m.author_role === 'admin' ? '사람' : 'AI', role: m.author_role === 'admin' ? '관리자' : '', color: ['#64748b', '#94a3b8'] };
+          }
+          return { id: m.id, author: aid, text: m.text || '', ts: msOf(m.created_at), attachments: Array.isArray(m.attachments) ? m.attachments : [] };
+        });
+        const prev = (cur.messages && cur.messages[c.id]) || [];
+        const prevSig = prev.map(function(m){ return m.id + ':' + m.ts; }).join('|');
+        const newSig = list.map(function(m){ return m.id + ':' + m.ts; }).join('|');
+        if(prevSig !== newSig){
+          if(!cur.messages) cur.messages = {};
+          cur.messages[c.id] = list;
+          changed = true;
+        }
+      }).catch(function(){});
+    });
+    Promise.all(jobs).then(function(){
+      self._otherSyncing = false;
+      if(changed && self.authed) self._notify();
+    });
   }
   _applySync(data, emit){
     if(!data) return;
+    /* ws_sync 의 server_time 으로 서버 시계 오차를 보정 */
+    if(data.server_time){ const st = msOf(data.server_time); if(st) this._serverOffset = st - Date.now(); }
     const s = this.state;
     const wsList = (data.workspaces || []).map(function(w){
       const old = s.workspaces.find(function(x){ return x.id === w.id; }) || {};
@@ -1544,6 +1608,163 @@ function activeAgents(){ return api.state.agents.filter(a => a.active); }
 function currentChannel(){ const s = api.state; return s.channels.find(c => c.id === s.activeChannel) || null; }
 function currentWorkspace(){ const ch = currentChannel(); return ch ? api.state.workspaces.find(w => w.id === ch.wsId) || null : null; }
 
+/* ================= UNREAD / READ STATE (안 읽은 새 글 배지) =================
+   · localStorage 'yeoreum_ws_last_read_v1' 에 채널별 마지막 읽은 시각(ms)을 저장합니다.
+   · 기록이 없는 첫 방문(첫 동기화)에는 그 시점까지 존재하는 메시지를 모두 읽음으로 초기화합니다.
+   · 보고 있는 채널은 최신 메시지 시각으로 계속 읽음을 갱신하고, 내가 보낸 메시지는 안 읽음에서 뺍니다. */
+const READ_KEY = 'yeoreum_ws_last_read_v1';
+let readState = loadReadState();
+let lastAppBadgeTotal = -1;
+
+function loadReadState(){
+  try {
+    const raw = localStorage.getItem(READ_KEY);
+    if(!raw) return null;
+    const o = JSON.parse(raw);
+    if(o && typeof o === 'object'){
+      const ch = (o.channels && typeof o.channels === 'object') ? o.channels : {};
+      const clean = {};
+      Object.keys(ch).forEach(function(k){ const v = Number(ch[k]); if(isFinite(v)) clean[k] = v; });
+      return { v: 1, bootAt: Number(o.bootAt) || 0, channels: clean };
+    }
+  } catch(e){}
+  return null;
+}
+function saveReadState(){
+  try { localStorage.setItem(READ_KEY, JSON.stringify(readState)); } catch(e){}
+}
+function readNow(){
+  if(api && typeof api.serverNow === 'function'){
+    const t = api.serverNow();
+    if(t) return t;
+  }
+  return Date.now();
+}
+function ensureReadState(){
+  if(readState) return;
+  const s = api.state;
+  if(!s) return;
+  if(!Array.isArray(s.channels) || !s.channels.length){
+    if(CONFIG.MODE === 'local'){ readState = { v: 1, bootAt: Date.now(), channels: {} }; saveReadState(); }
+    return;
+  }
+  /* 첫 동기화 — 현재 존재하는 메시지까지는 모두 읽음으로 초기화 (과거 메시지 폭주 방지) */
+  const bootAt = readNow();
+  const channels = {};
+  s.channels.forEach(function(c){
+    const msgs = (s.messages && s.messages[c.id]) || [];
+    let maxTs = 0;
+    msgs.forEach(function(m){ if(m && m.ts > maxTs) maxTs = m.ts; });
+    channels[c.id] = maxTs || bootAt;
+  });
+  readState = { v: 1, bootAt: bootAt, channels: channels };
+  saveReadState();
+}
+function readBaselineOf(chId){
+  if(!readState) return 0;
+  const t = readState.channels ? readState.channels[chId] : null;
+  if(typeof t === 'number' && isFinite(t)) return t;
+  return readState.bootAt || 0;
+}
+function unreadCountOfChannel(chId){
+  if(!readState) return 0;
+  const s = api.state;
+  const ch = (s.channels || []).find(function(c){ return c.id === chId; });
+  if(!ch || ch.archived) return 0;
+  const ws = (s.workspaces || []).find(function(w){ return w.id === ch.wsId; });
+  if(!ws || ws.archived) return 0;
+  const base = readBaselineOf(chId);
+  const msgs = (s.messages && s.messages[chId]) || [];
+  let n = 0;
+  msgs.forEach(function(m){ if(m && m.ts > base && m.author !== s.me) n++; });
+  return n;
+}
+function unreadMap(){
+  const map = {};
+  if(!readState) return map;
+  (api.state.channels || []).forEach(function(c){ map[c.id] = unreadCountOfChannel(c.id); });
+  return map;
+}
+function unreadOfWorkspace(wsId, map){
+  let n = 0;
+  (api.state.channels || []).forEach(function(c){ if(c.wsId === wsId && !c.archived) n += (map[c.id] || 0); });
+  return n;
+}
+function totalUnreadOf(map){
+  let n = 0;
+  Object.keys(map).forEach(function(k){ n += (map[k] || 0); });
+  return n;
+}
+function markChannelRead(chId){
+  if(!readState || !chId) return false;
+  const msgs = (api.state.messages && api.state.messages[chId]) || [];
+  let maxTs = 0;
+  msgs.forEach(function(m){ if(m && m.ts > maxTs) maxTs = m.ts; });
+  const base = readBaselineOf(chId);
+  const next = Math.max(base, maxTs);
+  if(next > (readState.channels[chId] || 0)){
+    readState.channels[chId] = next;
+    saveReadState();
+    return true;
+  }
+  return false;
+}
+function syncActiveRead(){
+  ensureReadState();
+  if(!readState) return;
+  /* 탭이 숨겨져 있을 때는 보고 있지 않으므로 읽음 처리하지 않는다 */
+  if(typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+  const ch = currentChannel();
+  if(ch) markChannelRead(ch.id);
+}
+function unreadBadgeHtml(n, extraClass){
+  if(!n || n <= 0) return '';
+  const label = n > 99 ? '99+' : String(n);
+  return '<span class="unread-badge' + (extraClass ? ' ' + extraClass : '') + '" data-unread="' + n + '" aria-label="안 읽은 메시지 ' + n + '개">' + label + '</span>';
+}
+function updateDocumentBadge(total){
+  const title = total > 0 ? '(' + total + ') 여름이네 작업실' : '여름이네 작업실';
+  if(document.title !== title) document.title = title;
+  if(total === lastAppBadgeTotal) return;
+  lastAppBadgeTotal = total;
+  try {
+    if(total > 0){
+      if(navigator && typeof navigator.setAppBadge === 'function'){
+        const p = navigator.setAppBadge(total);
+        if(p && typeof p.catch === 'function') p.catch(function(){});
+      }
+    } else if(navigator && typeof navigator.clearAppBadge === 'function'){
+      const p = navigator.clearAppBadge();
+      if(p && typeof p.catch === 'function') p.catch(function(){});
+    } else if(navigator && typeof navigator.setAppBadge === 'function'){
+      const p = navigator.setAppBadge(0);
+      if(p && typeof p.catch === 'function') p.catch(function(){});
+    }
+  } catch(e){}
+}
+function updateDrawerBadge(total){
+  const btn = $('#open-drawer'); if(!btn) return;
+  let b = $('#drawer-unread');
+  if(total > 0){
+    if(!b){ b = document.createElement('span'); b.id = 'drawer-unread'; b.className = 'unread-badge'; btn.appendChild(b); }
+    b.textContent = total > 99 ? '99+' : String(total);
+    b.setAttribute('data-unread', String(total));
+    b.setAttribute('aria-label', '안 읽은 메시지 ' + total + '개');
+    b.hidden = false;
+  } else if(b){ b.hidden = true; }
+}
+function applyUnreadMeta(){
+  const total = totalUnreadOf(unreadMap());
+  updateDrawerBadge(total);
+  updateDocumentBadge(total);
+}
+function refreshUnreadUI(){
+  syncActiveRead();
+  renderRail();
+  renderSidebar();
+  applyUnreadMeta();
+}
+
 /* ================= TOAST / COPY ================= */
 let toastTimer = null;
 function toast(msg){
@@ -1573,21 +1794,23 @@ async function copyText(text, label){
 function renderRail(){
   const s = api.state;
   const wsList = s.workspaces.filter(w => !w.archived);
+  const map = unreadMap();
   let html = '<div class="rail-logo" title="여름이네 작업실">여</div><div class="rail-divider"></div>';
   wsList.forEach(w => {
     const active = s.activeWorkspace === w.id;
     const inner = w.fixed ? ICON.home : esc(w.name.slice(0, 1));
-    html += '<button class="rail-tile ' + (active ? 'active' : '') + '" data-ws-jump="' + w.id + '" data-tip="' + esc(w.name) + '" aria-label="' + esc(w.name) + ' 작업실">' + inner + '</button>';
+    html += '<button class="rail-tile ' + (active ? 'active' : '') + '" data-ws-jump="' + w.id + '" data-tip="' + esc(w.name) + '" aria-label="' + esc(w.name) + ' 작업실">' + inner + unreadBadgeHtml(unreadOfWorkspace(w.id, map)) + '</button>';
   });
   html += '<div class="rail-sep"></div><button class="rail-tile add" id="rail-add-ws" data-tip="작업실 추가" aria-label="작업실 추가">+</button>';
   $('#rail').innerHTML = html;
 }
 
 /* ================= RENDER: SIDEBAR ================= */
-function chanRowHtml(c){
+function chanRowHtml(c, map){
   const s = api.state; const active = s.activeChannel === c.id;
+  const unread = map ? (map[c.id] || 0) : unreadCountOfChannel(c.id);
   return '<div class="chan ' + (active ? 'active' : '') + '" role="button" tabindex="0" data-ch="' + c.id + '" aria-current="' + (active ? 'page' : 'false') + '">' +
-    '<span class="hash">' + ICON.hash + '</span><span class="name">' + esc(c.name) + '</span>' +
+    '<span class="hash">' + ICON.hash + '</span><span class="name">' + esc(c.name) + '</span>' + unreadBadgeHtml(unread) +
     (c.fixed ? '' : '<button class="icon-btn more" data-ch-menu="' + c.id + '" title="채팅방 메뉴" aria-label="' + esc(c.name) + ' 채팅방 메뉴">' + ICON.dots + '</button>') +
     '</div>';
 }
@@ -1602,15 +1825,17 @@ function renderSidebar(){
   const s = api.state;
   const wsList = s.workspaces.filter(w => !w.archived);
   const archivedWs = s.workspaces.filter(w => w.archived);
+  const map = unreadMap();
   let html = '';
   wsList.forEach(ws => {
     const chans = s.channels.filter(c => c.wsId === ws.id && !c.archived);
     const archChans = s.channels.filter(c => c.wsId === ws.id && c.archived);
     const isActiveWs = s.activeWorkspace === ws.id;
+    const wsUnread = unreadOfWorkspace(ws.id, map);
     html += '<div class="ws-group ' + (ws.collapsed ? 'collapsed ' : '') + (isActiveWs ? 'active' : '') + '" data-ws="' + ws.id + '">' +
       '<div class="ws-head-row">' +
         '<button class="ws-toggle" data-ws-toggle="' + ws.id + '" aria-expanded="' + (!ws.collapsed) + '" title="' + (ws.collapsed ? '펼치기' : '접기') + '">' +
-          '<span class="ws-chev">' + ICON.chevDown + '</span><span class="ws-name">' + esc(ws.name) + '</span>' +
+          '<span class="ws-chev">' + ICON.chevDown + '</span><span class="ws-name">' + esc(ws.name) + '</span>' + unreadBadgeHtml(wsUnread, 'ws-unread') +
         '</button>' +
         '<div class="ws-actions">' +
           '<button class="icon-btn" data-ws-add-ch="' + ws.id + '" title="채팅방 추가" aria-label="' + esc(ws.name) + ' 작업실에 채팅방 추가">' + ICON.plus + '</button>' +
@@ -1618,7 +1843,7 @@ function renderSidebar(){
         '</div>' +
       '</div>' +
       '<div class="ws-children">' +
-        (chans.map(chanRowHtml).join('') || '<div class="ws-empty">채팅방이 없습니다 · ＋ 로 추가</div>') +
+        (chans.map(function(c){ return chanRowHtml(c, map); }).join('') || '<div class="ws-empty">채팅방이 없습니다 · ＋ 로 추가</div>') +
         (archChans.length ? '<div class="arch-label-row">보관된 채팅방</div>' + archChans.map(archChanRowHtml).join('') : '') +
       '</div>' +
     '</div>';
@@ -1721,15 +1946,82 @@ function introHtml(ch){
   const topic = ch.topic && ch.topic !== ch.name ? esc(ch.topic) : '이 채팅방의 첫 메시지를 남겨 보세요.';
   return '<div class="room-intro"><div class="intro-ic">' + ICON.hashBig + '</div><h2># ' + esc(ch.name) + '</h2><p><b>' + esc(ws ? ws.name : '') + '</b> · ' + topic + '</p></div>';
 }
-function scrollBottom(){ const el = $('#chat-scroll'); el.scrollTop = el.scrollHeight; }
+/* ---- 채팅 자동 스크롤 (최신 글 = 맨 아래 고정) ----
+   · 채널을 열거나 전환하면 항상 맨 아래(최신 글)로 이동
+   · 사용자가 위로 올려 옛 글을 읽는 중(chatStickBottom=false)에는 강제로 내리지 않음
+   · 첨부 이미지/영상이 늦게 로드돼 높이가 늘어나도, 최신 글을 보고 있으면 다시 맨 아래 고정 */
+let chatStickBottom = true;
+let chatLastChannelId = null;
+let chatAutoscrollAt = 0;
+let chatAutoScrollTop = 0;
+
+function perfNow(){ return (window.performance && performance.now) ? performance.now() : Date.now(); }
+function isNearBottom(el){
+  if(!el) return true;
+  return (el.scrollHeight - el.scrollTop - el.clientHeight) <= 48;
+}
+function scrollBottom(){
+  const el = $('#chat-scroll'); if(!el) return;
+  chatAutoscrollAt = perfNow();
+  el.scrollTop = el.scrollHeight;
+  chatAutoScrollTop = el.scrollTop;
+}
+function scheduleScrollBottom(){
+  scrollBottom();
+  if(typeof requestAnimationFrame === 'function'){
+    requestAnimationFrame(function(){
+      if(chatStickBottom) scrollBottom();
+      requestAnimationFrame(function(){ if(chatStickBottom) scrollBottom(); });
+    });
+  }
+  setTimeout(function(){ if(chatStickBottom) scrollBottom(); }, 0);
+}
+function setupChatAutoScroll(){
+  const sc = $('#chat-scroll'); const box = $('#messages');
+  if(!sc || !box) return;
+  sc.addEventListener('scroll', function(){
+    if(isNearBottom(sc)){ chatStickBottom = true; return; }
+    /* 방금 우리가 내린 스크롤(내용 높이가 늘어난 직후 포함)은 무시 */
+    if((perfNow() - chatAutoscrollAt) < 150 && Math.abs(sc.scrollTop - chatAutoScrollTop) < 40) return;
+    chatStickBottom = false;
+  }, { passive: true });
+  if(typeof ResizeObserver === 'function'){
+    try {
+      const ro = new ResizeObserver(function(){
+        if(chatStickBottom) scrollBottom();
+      });
+      ro.observe(box);
+    } catch(e){}
+  }
+  box.addEventListener('load', function(e){
+    const t = e.target;
+    if(t && (t.tagName === 'IMG' || t.tagName === 'VIDEO') && chatStickBottom) scrollBottom();
+  }, true);
+  box.addEventListener('loadedmetadata', function(e){
+    const t = e.target;
+    if(t && t.tagName === 'VIDEO' && chatStickBottom) scrollBottom();
+  }, true);
+}
+function fmtGutterTime(ts){
+  const t = fmtTime(ts);
+  const i = t.indexOf(' ');
+  if(i < 0) return esc(t);
+  return '<span class="gt-ap">' + esc(t.slice(0, i)) + '</span> <span class="gt-hm">' + esc(t.slice(i + 1)) + '</span>';
+}
+function isoOf(ts){ try { return new Date(ts).toISOString(); } catch(e){ return ''; } }
 function renderMessages(scroll){
   const ch = currentChannel(); const box = $('#messages');
+  const chId = ch ? ch.id : null;
+  const channelChanged = chatLastChannelId !== chId;
+  chatLastChannelId = chId;
+  const forceBottom = (scroll !== false) || channelChanged;
+  if(forceBottom) chatStickBottom = true;
   if(!ch){
     box.innerHTML = '<div class="no-chan"><div class="intro-ic">' + ICON.hashBig + '</div><h3>채팅방이 없습니다</h3><p>왼쪽 작업실 옆 <b>＋</b> 를 눌러 채팅방을 만들어 보세요.</p></div>';
     return;
   }
   const msgs = api.listMessages(ch.id);
-  if(!msgs.length){ box.innerHTML = introHtml(ch); if(scroll !== false) scrollBottom(); return; }
+  if(!msgs.length){ box.innerHTML = introHtml(ch); if(forceBottom) scheduleScrollBottom(); return; }
   let html = ''; let prev = null;
   msgs.forEach(function(m){
     const d = new Date(m.ts);
@@ -1743,7 +2035,7 @@ function renderMessages(scroll){
     const attHtml = attachmentsHtml(m.attachments);
     if(grouped){
       html += '<div class="msg grouped" data-id="' + m.id + '">' +
-        '<div class="gutter-time">' + fmtTime(m.ts) + '</div><div class="msg-avatar-spacer"></div>' +
+        '<time class="gutter-time" datetime="' + isoOf(m.ts) + '">' + fmtGutterTime(m.ts) + '</time><div class="msg-avatar-spacer"></div>' +
         '<div class="msg-main">' + textHtml + attHtml + '</div></div>';
     } else {
       html += '<div class="msg" data-id="' + m.id + '">' +
@@ -1751,14 +2043,14 @@ function renderMessages(scroll){
         '<div class="msg-main">' +
           '<div class="msg-head"><span class="msg-author">' + esc(meta.name) + '</span>' + badgeHtml(meta) +
             (meta.kind === 'human' && meta.role === '관리자' ? '<span class="role-tag">관리자</span>' : '') +
-            '<time class="msg-time">' + fmtTime(m.ts) + '</time></div>' +
+            '<time class="msg-time" datetime="' + isoOf(m.ts) + '">' + fmtTime(m.ts) + '</time></div>' +
           textHtml + attHtml +
         '</div></div>';
     }
     prev = m;
   });
   box.innerHTML = html;
-  if(scroll !== false) scrollBottom();
+  if(forceBottom || chatStickBottom) scheduleScrollBottom();
 }
 
 /* ================= RENDER: RIGHT PANEL ================= */
@@ -1832,12 +2124,14 @@ function renderRightPanel(){
 
 /* ================= RENDER: ALL ================= */
 function renderAll(scroll){
+  syncActiveRead();
   renderRail();
   renderSidebar();
   renderTopbar();
   renderMessages(scroll !== false);
   renderComposer();
   renderRightPanel();
+  applyUnreadMeta();
   if(!$('#admin-view').hidden) renderAdmin();
 }
 
@@ -2677,7 +2971,8 @@ function bindEvents(){
       if(e.key === 'Enter' || e.key === 'Tab'){ e.preventDefault(); insertMention(mention.index); return; }
       if(e.key === 'Escape'){ e.preventDefault(); closeMention(); return; }
     }
-    if(e.key === 'Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); sendMessage(); }
+    /* 카톡·피클 채팅과 동일: Enter(Shift+Enter 포함)는 항상 줄바꿈. 전송은 전송 버튼 또는 Ctrl/Cmd+Enter */
+    if(e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing){ e.preventDefault(); sendMessage(); return; }
   });
   $('#mention-popup').addEventListener('mousedown', function(e){
     const b = e.target.closest('[data-midx]'); if(!b) return;
@@ -2753,6 +3048,21 @@ function bindEvents(){
   window.addEventListener('resize', function(){
     if(window.innerWidth > 1080) closePanel();
     if(window.innerWidth > 760) closeDrawer();
+  });
+  /* 채팅 자동 스크롤(최신 글 고정) + 탭 복귀/포커스 시 읽음·배지 갱신 */
+  setupChatAutoScroll();
+  document.addEventListener('visibilitychange', function(){
+    if(document.visibilityState !== 'visible') return;
+    refreshUnreadUI();
+    if(CONFIG.MODE === 'supabase' && api.authed){
+      api.refreshAll().catch(function(){});
+      if(typeof api.refreshOtherChannelsNow === 'function') api.refreshOtherChannelsNow();
+    }
+  });
+  window.addEventListener('focus', function(){
+    if(document.visibilityState === 'hidden') return;
+    refreshUnreadUI();
+    if(CONFIG.MODE === 'supabase' && api.authed && typeof api.refreshOtherChannelsNow === 'function') api.refreshOtherChannelsNow();
   });
 }
 

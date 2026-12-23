@@ -20,6 +20,10 @@ def check(name, cond, detail=''):
     results.append((name, bool(cond), detail))
     print(('PASS ' if cond else 'FAIL ') + name + ((' :: ' + str(detail)) if detail != '' else ''))
 
+def local_config_route(route):
+    return route.fulfill(status=200, headers={'Content-Type': 'application/javascript', 'Cache-Control': 'no-store'},
+                         body="window.WS_CONFIG = { SUPABASE_URL: '', SUPABASE_ANON_KEY: '', R2_UPLOAD_URL: '', R2_PUBLIC_BASE: '' };")
+
 def attach_errors(page, bucket):
     page.on('console', lambda m: bucket.append('console:' + m.text) if m.type == 'error' else None)
     page.on('pageerror', lambda e: bucket.append('pageerror:' + str(e)))
@@ -36,6 +40,7 @@ with sync_playwright() as p:
     # ---------- DESKTOP ----------
     ctx = br.new_context(viewport={'width': 1280, 'height': 800}, device_scale_factor=1)
     ctx.grant_permissions(['clipboard-read', 'clipboard-write'])
+    ctx.route('**/js/config.js', local_config_route)
     page = ctx.new_page()
     errs = []
     attach_errors(page, errs)
@@ -71,7 +76,7 @@ with sync_playwright() as p:
     val = ta.input_value()
     check('mention inserted @오둥이 ', '@오둥이 ' in val, val)
     ta.type('시안 확인 부탁해!')
-    page.keyboard.press('Enter')
+    page.locator('#send-btn').click()
     page.wait_for_timeout(150)
     check('message sent (7 msgs)', page.locator('.msg').count() == 7, page.locator('.msg').count())
     last = page.locator('.msg').last.inner_text()
@@ -244,7 +249,7 @@ with sync_playwright() as p:
     page.locator('#identity-chip').click(); page.wait_for_timeout(100)
     page.locator('.identity-menu [data-agent-enter="odungi"]').click(); page.wait_for_timeout(200)
     check('AI switched + online', '오둥이' in page.inner_text('#identity-chip') and '자동 연결' in page.inner_text('#toast'), page.inner_text('#toast'))
-    ta = page.locator('#composer-input'); ta.click(); ta.type('오둥이로 보낸 테스트'); page.keyboard.press('Enter'); page.wait_for_timeout(150)
+    ta = page.locator('#composer-input'); ta.click(); ta.type('오둥이로 보낸 테스트'); page.locator('#send-btn').click(); page.wait_for_timeout(150)
     last_html = page.locator('.msg').last.inner_html()
     check('AI message has AI badge', '오둥이' in last_html and 'badge-ai' in last_html)
     page.locator('#identity-chip').click(); page.wait_for_timeout(100)
@@ -256,6 +261,7 @@ with sync_playwright() as p:
 
     # ---------- URL ?agent= 자동 연결 / 미등록 ----------
     ctx2 = br.new_context(viewport={'width': 1280, 'height': 800})
+    ctx2.route('**/js/config.js', local_config_route)
     pg2 = ctx2.new_page(); errs2 = []; attach_errors(pg2, errs2)
     pg2.goto(BASE + '?agent=odungi'); pg2.wait_for_timeout(500)
     check('?agent=odungi auto connected', '오둥이' in pg2.inner_text('#identity-chip') and pg2.locator('.modal-backdrop').count() == 0)
@@ -267,6 +273,7 @@ with sync_playwright() as p:
 
     # ---------- MOBILE 390x844 ----------
     ctx3 = br.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=1, is_mobile=True, has_touch=True)
+    ctx3.route('**/js/config.js', local_config_route)
     pg3 = ctx3.new_page(); errs3 = []; attach_errors(pg3, errs3)
     pg3.goto(BASE); pg3.evaluate("() => localStorage.clear()"); pg3.reload(); pg3.wait_for_timeout(450)
     ov3 = overflow(pg3)
