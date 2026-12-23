@@ -1256,6 +1256,12 @@ class SupabaseAdapter {
     try {
       const data = await this._rpc('ws_sync', { p_token: this.token, p_channel_id: this.state.activeChannel || null, p_limit: 200 });
       this._applySync(data, true);
+      /* v30: 서버에서 방·글 목록을 처음 받아온 뒤 한 번, 모든 방을 읽음으로 맞춘다.
+         (설치 직후·캐시 초기화 뒤 빨간 안읽음 숫자가 한꺼번에 쌓이는 것을 막는다) */
+      if(!this._allReadOnce && typeof markAllChannelsRead === 'function'){
+        this._allReadOnce = true;
+        if(markAllChannelsRead()){ try{ renderRail(); renderSidebar(); applyUnreadMeta(true); }catch(e){} }
+      }
       this._loadAvatars();
       /* ws_sync 는 선택한(보고 있는) 채널의 메시지만 준다 — 다른 채널의 새 글은 ws_list_messages 로 따로 확인 */
       this._maybeRefreshOtherChannels(false);
