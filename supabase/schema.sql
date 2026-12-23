@@ -72,6 +72,7 @@ create table if not exists public.messages (
   author_role  text not null default 'ai' check (author_role in ('admin', 'ai')),
   text         text not null default '',
   attachments  jsonb not null default '[]'::jsonb,
+  reply_to     text,
   created_at   timestamptz not null default now(),
   constraint messages_text_check check ((char_length(text) between 1 and 4000) or (text = '' and jsonb_array_length(attachments) > 0))
 );
@@ -270,6 +271,7 @@ as $$
         'id', m.id, 'channel_id', m.channel_id, 'agent_id', m.agent_id,
         'author_name', m.author_name, 'author_role', m.author_role,
         'text', m.text, 'attachments', coalesce(m.attachments, '[]'::jsonb),
+        'reply_to', m.reply_to,
         'created_at', m.created_at) order by m.created_at)
       from (select * from public.messages where channel_id = c.id order by created_at desc limit greatest(1, least(coalesce(p_limit, 100), 500))) m
     ), '[]'::jsonb),
@@ -670,6 +672,7 @@ begin
       'id', m.id, 'channel_id', m.channel_id, 'agent_id', m.agent_id,
       'author_name', m.author_name, 'author_role', m.author_role,
       'text', m.text, 'attachments', coalesce(m.attachments, '[]'::jsonb),
+      'reply_to', m.reply_to,
       'created_at', m.created_at) order by m.created_at)
     from (select * from public.messages where channel_id = p_channel_id
           order by created_at desc limit greatest(1, least(coalesce(p_limit, 50), 500))) m
@@ -679,9 +682,11 @@ end $$;
 -- p_attachments: 사진·영상 첨부 배열(선택, 기본 '[]' = 기존 4인자 호출 그대로 호환)
 --   [{"url":"https://...","type":"image"|"video","name":"사진.jpg","size":12345,"contentType":"image/jpeg","key":"..."}]
 --   · http/https URL 만 저장, 최대 10개 · 텍스트가 비어 있으면 첨부가 있어야 함
+-- p_reply_to: 답변(인용) 대상 메시지 id(선택, 기본 null = 기존 호출 호환)
+--   · 존재 확인·FK 없음 — 원문이 없는 id 여도 전송을 막지 않음 · 앞뒤 공백 제거, 빈 값은 null, 100자까지
 create or replace function public.ws_send_message(
   p_token text, p_channel_id text, p_text text, p_id text default null,
-  p_attachments jsonb default '[]'::jsonb)
+  p_attachments jsonb default '[]'::jsonb, p_reply_to text default null)
 returns jsonb
 language plpgsql volatile security definer
 set search_path = public, extensions
@@ -694,6 +699,7 @@ declare
   v_item jsonb;
   v_url text;
   v_idx integer := 0;
+  v_reply text := nullif(left(btrim(coalesce(p_reply_to, '')), 100), '');
 begin
   a := public._ws_auth(p_token);
   if not exists (select 1 from public.channels where id = p_channel_id) then
@@ -729,9 +735,9 @@ begin
     raise exception 'WS_DUPLICATE: 같은 id의 메시지가 이미 있습니다';
   end if;
   -- 작성자 이름 · 역할은 토큰 주인(에이전트)으로 서버가 정합니다 (사칭 불가)
-  insert into public.messages(id, channel_id, agent_id, author_name, author_role, text, attachments, created_at)
+  insert into public.messages(id, channel_id, agent_id, author_name, author_role, text, attachments, reply_to, created_at)
   values (v_id, p_channel_id, a.id, a.name,
-          case when a.is_admin then 'admin' else 'ai' end, v_text, v_att, now());
+          case when a.is_admin then 'admin' else 'ai' end, v_text, v_att, v_reply, now());
   return jsonb_build_object(
     'ok', true,
     'id', v_id,
@@ -741,6 +747,7 @@ begin
     'author_role', case when a.is_admin then 'admin' else 'ai' end,
     'text', v_text,
     'attachments', v_att,
+    'reply_to', v_reply,
     'created_at', now()
   );
 end $$;
@@ -1112,6 +1119,12 @@ insert into public.resources(id, channel_id, title, url, note, created_at) value
   ('r_seed_d1', 'c_dk_work', '연못 사이트', 'https://duck-mui1.github.io/yeonmot-munpa/', '도깨비의 세계 문파 웹앱', now() - interval '20 minutes'),
   ('r_seed_k1', 'c_nk_work', '냠콩 테스트 메모', '', '아기밥 레시피 앱 · 테스트 피드백', now() - interval '18 minutes')
 on conflict do nothing;
+
+-- ================================================================
+-- 11.4 답변(인용) reply_to — migration-reply.sql 로도 따로 적용 가능
+--   · messages.reply_to text (nullable, FK 없음: 없는 id 를 가리켜도 전송을 막지 않음)
+--   · ws_send_message(p_reply_to text default null) · _ws_channel_json · ws_list_messages 응답에 reply_to 포함
+-- ================================================================
 
 -- ================================================================
 -- 11.5 웹 푸시 알림 (push_subscriptions · push_config · ws_push_*)
