@@ -445,7 +445,7 @@ with sync_playwright() as p:
 
     # ---------- 2) sw.js ----------
     sw_code = open(os.path.join(ROOT, 'sw.js'), encoding='utf-8').read()
-    check('sw: CACHE_NAME yeoreum-ws-v8', "var CACHE_NAME = 'yeoreum-ws-v8';" in sw_code)
+    check('sw: CACHE_NAME yeoreum-ws-v9', "var CACHE_NAME = 'yeoreum-ws-v9';" in sw_code)
     swt = page.evaluate(SW_TEST_JS, sw_code)
     s1 = swt.get('shown1') or {}
     check('sw: push → showNotification(제목)', s1.get('title') == '오둥이 · #작업방', s1.get('title'))
