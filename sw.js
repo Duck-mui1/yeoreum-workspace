@@ -5,7 +5,7 @@
 'use strict';
 
 var CACHE_PREFIX = 'yeoreum-ws-';
-var CACHE_NAME = 'yeoreum-ws-v10';
+var CACHE_NAME = 'yeoreum-ws-v11';
 
 /* 알림 배지 카운터 저장용 — 'yeoreum-ws-' 접두사가 아니라 캐시 정리(cleanupStaleCaches)에 지워지지 않는다. */
 var META_CACHE = 'yeoreum-meta-v1';
