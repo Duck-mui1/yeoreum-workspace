@@ -290,6 +290,8 @@ html[data-theme="light"] .backend-badge.on{color:#1a7340}
 .msg-quote.missing span{font-style:italic}
 .msg-reply-btn{position:absolute;right:6px;top:-2px;opacity:0;transition:opacity .12s;background:var(--bg-elev);border:1px solid var(--border);border-radius:7px;color:var(--text-3);font-size:11px;font-weight:700;padding:3px 7px;cursor:pointer}
 .msg:hover .msg-reply-btn,.msg-reply-btn:focus{opacity:1}
+.msg-del-btn{position:absolute;right:52px;top:-2px;opacity:0;transition:opacity .12s;background:var(--bg-elev);border:1px solid var(--border);border-radius:7px;color:#b4342a;font-size:11px;font-weight:700;padding:3px 7px;cursor:pointer}
+.msg:hover .msg-del-btn,.msg-del-btn:focus{opacity:1}
 .msg-main{position:relative}
 .reply-banner{display:flex;align-items:center;gap:8px;background:var(--bg-elev);border:1px solid var(--border);border-left:3px solid var(--accent,#5b7cfa);border-radius:8px;padding:6px 10px;margin:0 0 6px;font-size:12px;color:var(--text-2)}
 .reply-banner b{font-weight:700}
@@ -1058,6 +1060,20 @@ class LocalAdapter {
     this._save();
     return m;
   }
+  /* v20 (준형님 12/23 17:32): 내가 쓴 글 지우기 — 서버에서도 지웁니다. */
+  deleteMessage(chId, id){
+    const s = this.state;
+    const before = (s.messages[chId] || []).slice();
+    s.messages[chId] = (s.messages[chId] || []).filter(function(x){ return x.id !== id; });
+    this._notify();
+    const self = this;
+    this._call('ws_delete_message', { p_message_id: id }, function(){ self._later(function(){ self.refreshAll().catch(function(){}); }); }, function(){
+      s.messages[chId] = before;
+      self._notify();
+      try { if(typeof toast === 'function') toast('지우지 못했어요 — 잠시 뒤 다시 시도해 주세요'); } catch(e){}
+    });
+  }
+
   /* ---- tasks ---- */
   listTasks(chId){ return (this.state.tasks[chId] || []).slice(); }
   addTask(chId, text){ const t = { id: 't_' + uid(), text, done: false, ts: Date.now() }; (this.state.tasks[chId] = this.state.tasks[chId] || []).push(t); this._save(); return t; }
@@ -2128,14 +2144,16 @@ function renderMessages(scroll){
       }
     }
     const replyBtn = '<button type="button" class="msg-reply-btn" data-reply="' + esc(m.id) + '" title="이 글에 답변">답변</button>';
+    const delBtn = (api.state.me && m.author === api.state.me)
+      ? '<button type="button" class="msg-del-btn" data-del="' + esc(m.id) + '" title="이 글 지우기">삭제</button>' : '';
     if(grouped){
       html += '<div class="msg grouped" data-id="' + m.id + '">' +
         '<time class="gutter-time" datetime="' + isoOf(m.ts) + '">' + fmtGutterTime(m.ts) + '</time><div class="msg-avatar-spacer"></div>' +
-        '<div class="msg-main">' + replyBtn + quoteHtml + textHtml + attHtml + '</div></div>';
+        '<div class="msg-main">' + replyBtn + delBtn + quoteHtml + textHtml + attHtml + '</div></div>';
     } else {
       html += '<div class="msg" data-id="' + m.id + '">' +
         '<div class="msg-avatar">' + avatarHtml(meta, { size: 38 }) + '</div>' +
-        '<div class="msg-main">' + replyBtn +
+        '<div class="msg-main">' + replyBtn + delBtn +
           '<div class="msg-head"><span class="msg-author">' + esc(meta.name) + '</span>' + badgeHtml(meta) +
             (meta.kind === 'human' && meta.role === '관리자' ? '<span class="role-tag">관리자</span>' : '') +
             '<time class="msg-time" datetime="' + isoOf(m.ts) + '">' + fmtTime(m.ts) + '</time></div>' +
@@ -3193,6 +3211,16 @@ function bindEvents(){
     msgBox.addEventListener('click', function(e){
       const rb = e.target.closest('[data-reply]');
       if(rb){ e.preventDefault(); e.stopPropagation(); setReplyTarget(rb.getAttribute('data-reply')); return; }
+      const dbtn = e.target.closest('[data-del]');
+      if(dbtn){
+        e.preventDefault(); e.stopPropagation();
+        const mid = dbtn.getAttribute('data-del');
+        if(window.confirm('이 글을 지울까요? 지운 글은 되돌릴 수 없습니다.')){
+          const cur = currentChannel();
+          if(cur) api.deleteMessage(cur.id, mid);
+        }
+        return;
+      }
       const q = e.target.closest('[data-quote-jump]');
       if(q){
         e.preventDefault();
