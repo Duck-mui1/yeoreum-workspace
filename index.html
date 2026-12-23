@@ -214,6 +214,9 @@ html[data-theme="light"] .backend-badge.on{color:#1a7340}
 .av-24{--sz:24px}
 .av-22{--sz:22px}
 .av-20{--sz:20px}
+.avatar.avatar-photo{background:none;overflow:visible}
+.avatar.avatar-photo>img{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block;pointer-events:none;box-shadow:0 0 0 1px rgba(0,0,0,.08) inset}
+.avatar-stack .avatar.avatar-photo{overflow:hidden}
 .presence-dot{position:absolute;right:-1px;bottom:-1px;width:9px;height:9px;border-radius:50%;background:var(--text-4);border:2px solid var(--dot-ring,var(--bg-sidebar));box-sizing:content-box}
 .presence-dot.on{background:var(--green)}
 .presence-dot.on.pulse{animation:pulse 2.4s infinite}
@@ -1652,6 +1655,18 @@ const RESP_SAMPLE = JSON.stringify({
 
 /* ================= IDENTITY HELPERS ================= */
 const AV = { 38: 'av-38', 34: 'av-34', 32: 'av-32', 28: 'av-28', 24: 'av-24', 22: 'av-22', 20: 'av-20' };
+/* 프로필 사진 (아이디 또는 이름으로 찾음) */
+const AVATAR_PHOTO = {
+  jun: 'icons/avatar-seojun.png?v=1',
+  odungi: 'icons/avatar-odungi.png?v=1',
+  otingi: 'icons/avatar-otingi.png?v=1',
+  oz: 'icons/avatar-oz.png?v=1',
+  '준형': 'icons/avatar-seojun.png?v=1',
+  '오둥이': 'icons/avatar-odungi.png?v=1',
+  '오팅이': 'icons/avatar-otingi.png?v=1',
+  '오즈': 'icons/avatar-oz.png?v=1'
+};
+function avatarPhotoOf(m){ return (m && (AVATAR_PHOTO[m.id] || AVATAR_PHOTO[m.name])) || null; }
 function identityMeta(id){
   const s = api.state;
   const h = s.humans.find(x => x.id === id); if(h) return h;
@@ -1667,6 +1682,8 @@ function avatarHtml(metaOrId, opts){
   const cls = ['avatar', AV[opts.size || 32] || '', opts.cls || ''].join(' ').trim();
   const ring = opts.ring ? '--dot-ring:var(--bg-' + opts.ring + ');' : '';
   const dot = opts.presence ? '<span class="presence-dot ' + (opts.online ? 'on' + (opts.pulse === false ? '' : ' pulse') : '') + '"></span>' : '';
+  const photo = avatarPhotoOf(m);
+  if(photo) return '<span class="' + cls + ' avatar-photo" style="' + ring + '"><img src="' + photo + '" alt="" draggable="false">' + dot + '</span>';
   return '<span class="' + cls + '" style="--av1:' + col[0] + ';--av2:' + col[1] + ';' + ring + '"><span>' + esc((m.name || '?').slice(0, 1)) + '</span>' + dot + '</span>';
 }
 function isOnline(agentId){
