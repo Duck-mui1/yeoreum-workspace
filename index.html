@@ -241,6 +241,9 @@ html[data-theme="light"] .backend-badge.on{color:#1a7340}
 .title-row b{font-size:15.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text)}
 .ws-crumb{font-size:11px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .top-right{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.avatar-pick-preview{display:flex;align-items:center;justify-content:center;padding:12px 0 6px}
+.avatar-pick-preview img{width:96px;height:96px;border-radius:50%;object-fit:cover;border:2px solid var(--border)}
+.avatar-pick-preview .none{font-size:12px;color:var(--text-4)}
 .avatar-stack{display:flex;align-items:center;margin-right:4px}
 .avatar-stack .avatar{margin-left:-7px;border:2px solid var(--bg-chat);--sz:26px;--dot-ring:var(--bg-chat);font-size:10.5px}
 .avatar-stack .avatar:first-child{margin-left:0}
@@ -1137,7 +1140,7 @@ function emptyState(){
     version: 2, theme: 'dark', me: null, activeWorkspace: null, activeChannel: null,
     ui: { rpTab: 'agents', adminTab: 'wl' },
     workspaces: [], channels: [], humans: [], agents: [],
-    presence: {}, nameRegistry: {}, blockedLog: [],
+    presence: {}, nameRegistry: {}, blockedLog: [], avatars: {},
     messages: {}, tasks: {}, resources: {}
   };
 }
@@ -1252,11 +1255,34 @@ class SupabaseAdapter {
     try {
       const data = await this._rpc('ws_sync', { p_token: this.token, p_channel_id: this.state.activeChannel || null, p_limit: 200 });
       this._applySync(data, true);
+      this._loadAvatars();
       /* ws_sync 는 선택한(보고 있는) 채널의 메시지만 준다 — 다른 채널의 새 글은 ws_list_messages 로 따로 확인 */
       this._maybeRefreshOtherChannels(false);
     } finally { this._busy = false; }
   }
   refreshOtherChannelsNow(){ this._maybeRefreshOtherChannels(true); }
+  /* 사진 아바타 — DB(ws_avatars)에 저장된 { 에이전트id: 사진주소 } 를 15초에 한 번 받아 온다 */
+  async _loadAvatars(){
+    if(!this.authed) return;
+    const now = Date.now();
+    if(this._avatarAt && (now - this._avatarAt) < 15000) return;
+    this._avatarAt = now;
+    try {
+      const map = await this._rpc('ws_avatars', { p_token: this.token });
+      const next = (map && typeof map === 'object' && !Array.isArray(map)) ? map : {};
+      if(JSON.stringify(this.state.avatars || {}) !== JSON.stringify(next)){
+        this.state.avatars = next;
+        this._notify();
+      }
+    } catch(e){}
+  }
+  setAvatar(agentId, url){
+    const self = this;
+    return this._rpc('ws_set_avatar', { p_token: this.token, p_agent_id: agentId || null, p_url: url || '' }).then(function(res){
+      self._avatarAt = 0;
+      return self._loadAvatars().then(function(){ return res; });
+    });
+  }
   _maybeRefreshOtherChannels(force){
     if(!this.authed || this._otherSyncing) return;
     const now = Date.now();
@@ -1345,7 +1371,7 @@ class SupabaseAdapter {
     const activeWs = activeCh ? activeCh.wsId : null;
     let me = s.me;
     if(!me || !ag.some(function(a){ return a.id === me; })) me = (this.agent && this.agent.id) || (humans[0] && humans[0].id) || null;
-    const next = { version: 2, theme: s.theme, me: me, activeWorkspace: activeWs, activeChannel: activeChannel, ui: s.ui, workspaces: wsList, channels: chList, humans: humans, agents: ais, presence: presence, nameRegistry: nameRegistry, blockedLog: blockedLog, messages: msgsByCh, tasks: tasksByCh, resources: resByCh };
+    const next = { version: 2, theme: s.theme, me: me, activeWorkspace: activeWs, activeChannel: activeChannel, ui: s.ui, workspaces: wsList, channels: chList, humans: humans, agents: ais, presence: presence, nameRegistry: nameRegistry, blockedLog: blockedLog, messages: msgsByCh, tasks: tasksByCh, resources: resByCh, avatars: s.avatars || {} };
     const sig = JSON.stringify([
       next.me, activeChannel,
       wsList.map(function(w){ return [w.id, w.name, w.archived, w.fixed]; }),
@@ -1675,6 +1701,88 @@ function identityMeta(id){
 }
 function badgeClass(meta){ if(meta.kind === 'human') return 'human'; return meta.badge === '버드 테스트' ? 'bird' : 'ai'; }
 function badgeHtml(meta){ return '<span class="badge badge-' + badgeClass(meta) + '">' + esc(meta.badge || (meta.kind === 'human' ? '사람' : 'AI')) + '</span>'; }
+/* DB 에 저장된 사진 주소(https 만) — 오둥이가 넣은 고정 아이콘보다 우선한다 */
+function avatarUrlOf(id){
+  const map = (api && api.state && api.state.avatars) || {};
+  const u = map[id];
+  return (typeof u === 'string' && /^https:\/\//i.test(u)) ? u : '';
+}
+/* 사진 올리기 — 정사각형으로 잘라 512px 로 줄여 R2 에 올리고, 주소만 DB 에 저장한다 */
+function downscaleImage(file, max){
+  return new Promise(function(resolve, reject){
+    const img = new Image();
+    const objUrl = URL.createObjectURL(file);
+    img.onload = function(){
+      try{
+        const side = Math.min(img.naturalWidth, img.naturalHeight);
+        if(!side) throw new Error('사진 크기를 읽지 못했어요');
+        const sx = (img.naturalWidth - side) / 2, sy = (img.naturalHeight - side) / 2;
+        const out = Math.min(max || 512, side);
+        const cv = document.createElement('canvas');
+        cv.width = out; cv.height = out;
+        const cx = cv.getContext('2d');
+        cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = 'high';
+        cx.drawImage(img, sx, sy, side, side, 0, 0, out, out);
+        cv.toBlob(function(b){ URL.revokeObjectURL(objUrl); b ? resolve(b) : reject(new Error('사진을 변환하지 못했어요')); }, 'image/png');
+      }catch(e){ URL.revokeObjectURL(objUrl); reject(e); }
+    };
+    img.onerror = function(){ URL.revokeObjectURL(objUrl); reject(new Error('사진 파일을 읽지 못했어요')); };
+    img.src = objUrl;
+  });
+}
+async function uploadAvatar(file){
+  const blob = await downscaleImage(file, 512);
+  const fd = new FormData();
+  fd.append('file', blob, 'avatar.png');
+  fd.append('channel_id', 'avatar');
+  fd.append('workspace_id', 'avatar');
+  const res = await fetch(CONFIG.R2_UPLOAD_URL + '/upload', { method: 'POST', headers: { 'X-WS-Token': api.token || '' }, body: fd });
+  let data = null; try { data = await res.json(); } catch(e){}
+  if(!res.ok || !data || !data.ok || !safeMediaUrl(data.url)){
+    throw new Error((data && (data.message || data.error)) || ('업로드 실패 (HTTP ' + res.status + ')'));
+  }
+  return data.url;
+}
+function openAvatarModal(agentId){
+  if(!api.authed){ toast('입장한 뒤에 사진을 바꿀 수 있어요'); return; }
+  const id = agentId || api.state.me;
+  const meta = identityMeta(id);
+  const cur = avatarUrlOf(id);
+  const isMe = id === api.state.me;
+  openModal(
+    '<div class="modal-head"><div class="modal-icon">' + ICON.gear + '</div><div><h3>' + esc(meta.name) + ' 프로필 사진</h3>' +
+      '<p>올린 사진은 정사각형으로 잘라 512px 로 줄여 저장합니다.' + (isMe ? '' : ' (관리자 권한으로 바꾸는 중)') + '</p></div></div>' +
+    '<div class="avatar-pick-preview">' + (cur ? '<img src="' + esc(cur) + '" alt="">' : '<span class="none">올린 사진 없음 · 기본 아이콘으로 보입니다</span>') + '</div>' +
+    '<div class="modal-actions"><button class="btn ghost" data-close>닫기</button>' +
+      (cur ? '<button class="btn danger" id="avatar-clear">올린 사진 지우기</button>' : '') +
+      '<button class="btn primary" id="avatar-choose">사진 선택</button></div>',
+    function(wrap, close){
+      const choose = wrap.querySelector('#avatar-choose');
+      choose.addEventListener('click', function(){
+        const inp = document.createElement('input');
+        inp.type = 'file'; inp.accept = 'image/*';
+        inp.addEventListener('change', async function(){
+          const f = inp.files && inp.files[0]; if(!f) return;
+          choose.disabled = true; choose.textContent = '올리는 중…';
+          try{
+            const url = await uploadAvatar(f);
+            await api.setAvatar(id, url);
+            close(); toast('프로필 사진을 바꿨어요'); renderAll(true);
+          }catch(err){
+            toast('⚠️ ' + ((err && err.message) || '사진을 올리지 못했어요'));
+            choose.disabled = false; choose.textContent = '사진 선택';
+          }
+        });
+        inp.click();
+      });
+      const clear = wrap.querySelector('#avatar-clear');
+      if(clear) clear.addEventListener('click', function(){
+        api.setAvatar(id, '').then(function(){ close(); toast('올린 사진을 지웠어요'); renderAll(true); })
+          .catch(function(e){ toast('⚠️ ' + ((e && e.message) || '지우지 못했어요')); });
+      });
+    }
+  );
+}
 function avatarHtml(metaOrId, opts){
   opts = opts || {};
   const m = typeof metaOrId === 'string' ? identityMeta(metaOrId) : metaOrId;
@@ -1682,8 +1790,8 @@ function avatarHtml(metaOrId, opts){
   const cls = ['avatar', AV[opts.size || 32] || '', opts.cls || ''].join(' ').trim();
   const ring = opts.ring ? '--dot-ring:var(--bg-' + opts.ring + ');' : '';
   const dot = opts.presence ? '<span class="presence-dot ' + (opts.online ? 'on' + (opts.pulse === false ? '' : ' pulse') : '') + '"></span>' : '';
-  const photo = avatarPhotoOf(m);
-  if(photo) return '<span class="' + cls + ' avatar-photo" style="' + ring + '"><img src="' + photo + '" alt="" draggable="false">' + dot + '</span>';
+  const photo = avatarUrlOf(m.id) || avatarPhotoOf(m);
+  if(photo) return '<span class="' + cls + ' avatar-photo" style="' + ring + '"><img src="' + esc(photo) + '" alt="" draggable="false">' + dot + '</span>';
   return '<span class="' + cls + '" style="--av1:' + col[0] + ';--av2:' + col[1] + ';' + ring + '"><span>' + esc((m.name || '?').slice(0, 1)) + '</span>' + dot + '</span>';
 }
 function isOnline(agentId){
@@ -2674,7 +2782,9 @@ function openIdentityMenu(){
       '<span class="im-name">' + esc(a.name) + '</span>' + badgeHtml(a) + tail + '</button>';
   }).join('');
   const m = document.createElement('div'); m.className = 'menu identity-menu';
-  m.innerHTML = (CONFIG.MODE === 'supabase' ? '<button data-act="token"><span class="mi-icon">' + ICON.key + '</span>입장 토큰 입력 · 변경…</button><div class="menu-sep"></div>' : '') +
+  m.innerHTML = (CONFIG.MODE === 'supabase' ? '<button data-act="token"><span class="mi-icon">' + ICON.key + '</span>입장 토큰 입력 · 변경…</button>' : '') +
+    '<button data-act="avatar"><span class="mi-icon">' + ICON.gear + '</span>내 프로필 사진 바꾸기…</button>' +
+    (CONFIG.MODE === 'supabase' ? '<div class="menu-sep"></div>' : '') +
     '<div class="menu-label">관리자 (사람)</div>' + humans +
     '<div class="menu-sep"></div><div class="menu-label">' + (CONFIG.MODE === 'supabase' ? 'AI · 토큰으로 입장' : 'AI · 들어오자마자 자동 연결') + '</div>' + agents +
     '<div class="menu-sep"></div>' +
@@ -2683,6 +2793,7 @@ function openIdentityMenu(){
   m.addEventListener('click', function(e){
     const b = e.target.closest('button'); if(!b) return;
     if(b.dataset.act === 'token'){ closeMenus(); openTokenModal(); return; }
+    if(b.dataset.act === 'avatar'){ closeMenus(); openAvatarModal(api.state.me); return; }
     if(b.dataset.me){ closeMenus(); switchIdentity(b.dataset.me); return; }
     if(b.dataset.agentEnter){ closeMenus(); attemptEnter(b.dataset.agentEnter); return; }
     if(b.dataset.act === 'attempt'){ closeMenus(); openAttemptModal(); }
@@ -3035,6 +3146,7 @@ function adminWhitelistHtml(){
         '<div class="token-row"><span class="token-code" title="' + (hasPlain ? '마스킹된 토큰 (복사하면 전체 토큰이 복사됩니다)' : '토큰 원문은 발급 직후 이 화면에서만 보입니다 · 재발급으로 새 토큰을 받으세요') + '">' + esc(masked) + '</span><span class="mask-note">' + (hasPlain ? '마스킹' : (a.tokenLast4 ? '끝 4자리' : '미발급')) + '</span>' +
           '<button class="mini-btn" data-rotate="' + a.id + '">' + (CONFIG.MODE === 'supabase' && !a.tokenLast4 ? '토큰 발급' : '재발급') + '</button>' +
           '<button class="mini-btn" data-copy-token="' + a.id + '">복사</button>' +
+          '<button class="mini-btn" data-avatar="' + a.id + '" title="프로필 사진 바꾸기">사진</button>' +
         '</div>' +
       '</div>' +
       '<div class="agent-admin-right">' +
@@ -3153,6 +3265,7 @@ function adminGridClick(e){
     });
     return;
   }
+  if(t.dataset.avatar){ openAvatarModal(t.dataset.avatar); return; }
   if(t.dataset.rotate){
     const rid = t.dataset.rotate; const rname = identityMeta(rid).name;
     if(CONFIG.MODE === 'supabase'){
