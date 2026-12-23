@@ -1135,6 +1135,8 @@ class SupabaseAdapter {
     this.agent = null;
     this.plainTokens = {}; /* 이 브라우저에서 방금 발급받은 토큰 원문(메모리만, 새로고침 시 소멸) */
     this.state = emptyState();
+    /* 앱을 열면 「공지」 방부터 보여 준다(준형님 12/23 16:20) — 없으면 서버 기본값으로 돌아간다. */
+    this.state.activeChannel = 'c_notice';
     this.onChange = null;
     this._pollTimer = null;
     this._lastSig = '';
@@ -3701,6 +3703,9 @@ function boot(){
     setTimeout(function(){ attemptEnter(qp); }, 60);
   }
   if(CONFIG.MODE !== 'supabase') applyChannelFromUrl();
+  /* 앱을 열면 왼쪽 카테고리·방 목록을 펼친 상태로 시작한다(준형님 12/23 16:20).
+     좁은 화면에서만 — 데스크톱은 목록이 늘 보이므로 서랍을 열지 않는다. 바로 닫을 수 있다(햄버거·바깥 터치). */
+  if(window.innerWidth <= 760) setTimeout(function(){ if(!ui.drawerOpen) openDrawer(); }, 700);
 }
 if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();
