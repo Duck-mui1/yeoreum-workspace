@@ -2045,7 +2045,7 @@ function renderRail(){
   const wsList = s.workspaces.filter(w => !w.archived);
   const map = unreadMap();
   /* v36 — 카테고리별 앱 아이콘 (준형님 지시). 파일이 없는 카테고리는 표시하지 않습니다. */
-  const WS_APP_ICON = { g_dokkaebi: './icons/munpa-192.png', g_wsapp: './icons/icon-192.png' };
+  const WS_APP_ICON = { g_dokkaebi: './icons/munpa-192.png', g_wsapp: './icons/icon-192.png', g_291a945078: './icons/office-180.png' };
   let html = '<div class="rail-logo" title="여름이네 작업실"><img src="./icons/icon-192.png?v=2" alt="여름이네 작업실"></div><div class="rail-divider"></div>';
   wsList.forEach(w => {
     const active = s.activeWorkspace === w.id;
@@ -2756,7 +2756,7 @@ window.addEventListener('popstate', function(ev){
 /* v33 (준형님 12/24 08:49): 앱(WebView) 안에서는 화면 이력이 안 쌓여 뒤로가기가 한 단계 못 가고 앱만 꺼졌다.
    앱이 뒤로가기를 누를 때 window.wsBack() 을 불러 「한 단계 되돌렸으면 1 / 더 되돌릴 게 없으면 0」을 받아 간다.
    순서: 사진 → 채팅방 → 방 목록 → 0(앱이 「한 번 더 누르면 종료」로 처리). */
-window.WEB_VER = 'v36';
+window.WEB_VER = 'v37';
 /* 뒤로가기로 방 목록을 한 번 보여 줬는지. 이 값이 켜져 있으면 다음 뒤로가기는 「더 없음(0)」이다.
    (안 켜면 목록을 닫은 다음 뒤로가기가 목록을 다시 열어 무한 반복한다 — 12/24 확인) */
 let backRoot = false;
