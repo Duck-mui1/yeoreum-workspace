@@ -166,6 +166,8 @@ html[data-theme="light"] .backend-badge.on{color:#1a7340}
 .ws-chev svg{width:12px;height:12px}
 .ws-group.collapsed .ws-chev{transform:rotate(-90deg)}
 .ws-name{font-size:12.5px;font-weight:800;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:.01em}
+/* v36 — 카테고리(작업실) 이름 앞 앱 아이콘. 방 아이콘과 같은 크기·여백으로 맞춥니다. */
+.ws-ico{width:14px;height:14px;border-radius:4px;object-fit:cover;flex-shrink:0;margin-right:5px;background:rgba(255,255,255,.06)}
 .ws-group.active > .ws-head-row .ws-name{color:var(--text)}
 .ws-actions{display:flex;align-items:center;gap:0;flex-shrink:0}
 .ws-actions .icon-btn{width:22px;height:22px;opacity:.6}
@@ -2042,6 +2044,8 @@ function renderRail(){
   const s = api.state;
   const wsList = s.workspaces.filter(w => !w.archived);
   const map = unreadMap();
+  /* v36 — 카테고리별 앱 아이콘 (준형님 지시). 파일이 없는 카테고리는 표시하지 않습니다. */
+  const WS_APP_ICON = { g_dokkaebi: './icons/munpa-192.png', g_wsapp: './icons/icon-192.png' };
   let html = '<div class="rail-logo" title="여름이네 작업실"><img src="./icons/icon-192.png?v=2" alt="여름이네 작업실"></div><div class="rail-divider"></div>';
   wsList.forEach(w => {
     const active = s.activeWorkspace === w.id;
@@ -2095,7 +2099,7 @@ function renderSidebar(){
     html += '<div class="ws-group ' + (ws.collapsed ? 'collapsed ' : '') + (isActiveWs ? 'active' : '') + '" data-ws="' + ws.id + '">' +
       '<div class="ws-head-row">' +
         '<button class="ws-toggle" data-ws-toggle="' + ws.id + '" aria-expanded="' + (!ws.collapsed) + '" title="' + (ws.collapsed ? '펼치기' : '접기') + '">' +
-          '<span class="ws-chev">' + ICON.chevDown + '</span><span class="ws-name">' + esc(ws.name) + '</span>' + unreadBadgeHtml(wsUnread, 'ws-unread') +
+          '<span class="ws-chev">' + ICON.chevDown + '</span>' + (WS_APP_ICON[ws.id] ? '<img class="ws-ico" src="' + WS_APP_ICON[ws.id] + '" alt="" aria-hidden="true">' : '') + '<span class="ws-name">' + esc(ws.name) + '</span>' + unreadBadgeHtml(wsUnread, 'ws-unread') +
         '</button>' +
         '<div class="ws-actions">' +
           '<button class="icon-btn" data-ws-add-ch="' + ws.id + '" title="채팅방 추가" aria-label="' + esc(ws.name) + ' 작업실에 채팅방 추가">' + ICON.plus + '</button>' +
@@ -2752,7 +2756,7 @@ window.addEventListener('popstate', function(ev){
 /* v33 (준형님 12/24 08:49): 앱(WebView) 안에서는 화면 이력이 안 쌓여 뒤로가기가 한 단계 못 가고 앱만 꺼졌다.
    앱이 뒤로가기를 누를 때 window.wsBack() 을 불러 「한 단계 되돌렸으면 1 / 더 되돌릴 게 없으면 0」을 받아 간다.
    순서: 사진 → 채팅방 → 방 목록 → 0(앱이 「한 번 더 누르면 종료」로 처리). */
-window.WEB_VER = 'v35';
+window.WEB_VER = 'v36';
 /* 뒤로가기로 방 목록을 한 번 보여 줬는지. 이 값이 켜져 있으면 다음 뒤로가기는 「더 없음(0)」이다.
    (안 켜면 목록을 닫은 다음 뒤로가기가 목록을 다시 열어 무한 반복한다 — 12/24 확인) */
 let backRoot = false;
