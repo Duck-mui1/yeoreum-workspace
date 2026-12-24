@@ -134,6 +134,8 @@ h1,h2,h3,h4{margin:0}
 .rail-tile.active{border-radius:14px;background:var(--accent);color:#fff}
 .rail-tile.active::before{content:"";position:absolute;left:-13px;top:50%;transform:translateY(-50%);width:8px;height:32px;border-radius:0 4px 4px 0;background:var(--text)}
 .rail-tile svg{width:22px;height:22px}
+/* v39 — 왼쪽 카테고리 바로가기: 글자 대신 그 카테고리의 앱 아이콘. 아이콘이 없으면 글자 그대로. */
+.rail-ws-ico{display:block;width:28px;height:28px;border-radius:8px;object-fit:cover;background:rgba(255,255,255,.08);flex-shrink:0}
 .rail-tile::after{content:attr(data-tip);position:absolute;left:calc(100% + 12px);top:50%;transform:translateY(-50%);background:#111214;color:#fff;font-size:12px;font-weight:600;padding:6px 10px;border-radius:6px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .12s;z-index:80;box-shadow:0 6px 18px rgba(0,0,0,.35)}
 .rail-tile:hover::after{opacity:1;transition-delay:.25s}
 .rail-tile.add{background:var(--bg-sidebar);color:var(--green);font-size:24px;font-weight:400}
@@ -632,6 +634,7 @@ html[data-theme="light"] .pill-green{color:#1a7340}
   .drawer-shell.open{transform:none}
   .rail{width:64px;padding-top:8px}
   .rail-tile{width:42px;height:42px;border-radius:14px;font-size:15px}
+  .rail-ws-ico{width:26px;height:26px;border-radius:7px}
   .rail-logo{width:40px;height:40px}
   .rail-tile::after{display:none}
   .sidebar{flex:1;width:auto;min-width:0}
@@ -2059,7 +2062,8 @@ function renderRail(){
   let html = '<div class="rail-logo" title="여름이네 작업실"><img src="./icons/icon-192.png?v=2" alt="여름이네 작업실"></div><div class="rail-divider"></div>';
   wsList.forEach(w => {
     const active = s.activeWorkspace === w.id;
-    const inner = w.fixed ? ICON.home : esc(w.name.slice(0, 1));
+    const wsIcon = wsAppIcon(w.id);
+    const inner = w.fixed ? ICON.home : (wsIcon ? '<img class="rail-ws-ico" src="' + wsIcon + '" alt="" aria-hidden="true">' : esc(w.name.slice(0, 1)));
     html += '<button class="rail-tile ' + (active ? 'active' : '') + '" data-ws-jump="' + w.id + '" data-tip="' + esc(w.name) + '" aria-label="' + esc(w.name) + ' 작업실">' + inner + unreadBadgeHtml(unreadOfWorkspace(w.id, map)) + '</button>';
   });
   html += '<div class="rail-sep"></div><button class="rail-tile add" id="rail-add-ws" data-tip="작업실 추가" aria-label="작업실 추가">+</button>';
@@ -2766,7 +2770,7 @@ window.addEventListener('popstate', function(ev){
 /* v33 (준형님 12/24 08:49): 앱(WebView) 안에서는 화면 이력이 안 쌓여 뒤로가기가 한 단계 못 가고 앱만 꺼졌다.
    앱이 뒤로가기를 누를 때 window.wsBack() 을 불러 「한 단계 되돌렸으면 1 / 더 되돌릴 게 없으면 0」을 받아 간다.
    순서: 사진 → 채팅방 → 방 목록 → 0(앱이 「한 번 더 누르면 종료」로 처리). */
-window.WEB_VER = 'v38';
+window.WEB_VER = 'v39';
 /* 뒤로가기로 방 목록을 한 번 보여 줬는지. 이 값이 켜져 있으면 다음 뒤로가기는 「더 없음(0)」이다.
    (안 켜면 목록을 닫은 다음 뒤로가기가 목록을 다시 열어 무한 반복한다 — 12/24 확인) */
 let backRoot = false;
