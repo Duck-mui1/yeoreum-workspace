@@ -2184,6 +2184,19 @@ function renderComposer(){
 }
 
 /* ================= RENDER: MESSAGES ================= */
+/* v43: 앱(안드로이드) 안에서 링크를 누르면 앱이 직접 브라우저로 넘긴다.
+   (웹뷰가 target=_blank 링크를 무시해 다운로드가 안 되던 문제) */
+document.addEventListener('click', function(e){
+  var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+  if(!a) return;
+  var href = a.getAttribute('href') || '';
+  if(!/^https?:\/\//i.test(href)) return;
+  if(window.WSApp && typeof window.WSApp.openExternal === 'function'){
+    e.preventDefault();
+    try { window.WSApp.openExternal(href); } catch(_) {}
+  }
+}, true);
+
 function renderText(raw){
   let html = esc(raw);
   const s = api.state;
