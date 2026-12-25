@@ -1264,12 +1264,9 @@ class SupabaseAdapter {
     try {
       const data = await this._rpc('ws_sync', { p_token: this.token, p_channel_id: this.state.activeChannel || null, p_limit: 200 });
       this._applySync(data, true);
-      /* v30: 서버에서 방·글 목록을 처음 받아온 뒤 한 번, 모든 방을 읽음으로 맞춘다.
-         (설치 직후·캐시 초기화 뒤 빨간 안읽음 숫자가 한꺼번에 쌓이는 것을 막는다) */
-      if(!this._allReadOnce && typeof markAllChannelsRead === 'function'){
-        this._allReadOnce = true;
-        if(markAllChannelsRead()){ try{ renderRail(); renderSidebar(); applyUnreadMeta(true); }catch(e){} }
-      }
+      /* v44 (준형 님 12/25 23:33): 앱에 처음 들어왔다고 모든 방을 읽음으로 지우지 않는다 —
+         안 읽은 숫자는 그 알림이 있는 방을 열 때만 지워진다. 설치 직후 폭주는 ensureReadState()의
+         첫 기준선(방별 마지막 글 시각)이 막아 준다. */
       this._loadAvatars();
       /* ws_sync 는 선택한(보고 있는) 채널의 메시지만 준다 — 다른 채널의 새 글은 ws_list_messages 로 따로 확인 */
       this._maybeRefreshOtherChannels(false);
@@ -1948,18 +1945,8 @@ function markChannelRead(chId){
   }
   return false;
 }
-/* v28 (준형님 12/23 23:42): 기기마다 따로 저장되는 「마지막 읽은 시각」이 새로 설치·캐시 초기화 때 비어
-   모든 글이 안 읽음으로 세어지던 문제 — 앱을 열면 방 전체를 지금 시각으로 읽음 처리한다. */
-/* 화면을 처음 열었을 때도 한 번 정리한다(설치 직후·캐시 초기화 뒤 빨간 숫자가 쌓이지 않게) */
-window.addEventListener('load', function(){
-  setTimeout(function(){
-    try {
-      if(typeof markAllChannelsRead === 'function' && markAllChannelsRead()){
-        renderRail(); renderSidebar(); applyUnreadMeta(true);
-      }
-    } catch(e){}
-  }, 2500);
-});
+/* v44 (준형 님 12/25 23:33): 예전에는 앱을 열면 2.5초 뒤 모든 방을 읽음으로 지워, 접속만 해도
+   안 읽은 숫자가 사라졌다. 이제 지우지 않는다 — 방을 열 때 그 방만 지운다(markChannelRead). */
 function markAllChannelsRead(){
   ensureReadState(); if(!readState) return false;
   const now = Date.now();
