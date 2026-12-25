@@ -1564,6 +1564,20 @@ class SupabaseAdapter {
     return m;
   }
 
+  deleteMessage(chId, id){
+    /* v42: Supabase 판에 지우기가 아예 없어서 삭제 버튼을 눌러도 아무 일이 없었다(api.deleteMessage is not a function) */
+    const s = this.state;
+    const before = (s.messages[chId] || []).slice();
+    s.messages[chId] = (s.messages[chId] || []).filter(function(x){ return x.id !== id; });
+    this._notify();
+    const self = this;
+    this._call('ws_delete_message', { p_message_id: id }, function(){ self._later(function(){ self.refreshAll().catch(function(){}); }); }, function(){
+      s.messages[chId] = before;
+      self._notify();
+      /* 서버가 준 이유는 _call이 이미 띄운다 — 여기서 다른 문구로 덮어쓰지 않는다 */
+    });
+  }
+
   /* ---- tasks ---- */
   listTasks(chId){ return (this.state.tasks[chId] || []).slice(); }
   addTask(chId, text){
@@ -2771,7 +2785,7 @@ window.addEventListener('popstate', function(ev){
 /* v33 (준형님 12/24 08:49): 앱(WebView) 안에서는 화면 이력이 안 쌓여 뒤로가기가 한 단계 못 가고 앱만 꺼졌다.
    앱이 뒤로가기를 누를 때 window.wsBack() 을 불러 「한 단계 되돌렸으면 1 / 더 되돌릴 게 없으면 0」을 받아 간다.
    순서: 사진 → 채팅방 → 방 목록 → 0(앱이 「한 번 더 누르면 종료」로 처리). */
-window.WEB_VER = 'v40';
+window.WEB_VER = 'v42';
 /* 뒤로가기로 방 목록을 한 번 보여 줬는지. 이 값이 켜져 있으면 다음 뒤로가기는 「더 없음(0)」이다.
    (안 켜면 목록을 닫은 다음 뒤로가기가 목록을 다시 열어 무한 반복한다 — 12/24 확인) */
 let backRoot = false;
