@@ -2824,7 +2824,7 @@ window.addEventListener('popstate', function(ev){
 /* v33 (준형님 12/24 08:49): 앱(WebView) 안에서는 화면 이력이 안 쌓여 뒤로가기가 한 단계 못 가고 앱만 꺼졌다.
    앱이 뒤로가기를 누를 때 window.wsBack() 을 불러 「한 단계 되돌렸으면 1 / 더 되돌릴 게 없으면 0」을 받아 간다.
    순서: 사진 → 채팅방 → 방 목록 → 0(앱이 「한 번 더 누르면 종료」로 처리). */
-window.WEB_VER = 'v42';
+window.WEB_VER = 'v43';
 /* 뒤로가기로 방 목록을 한 번 보여 줬는지. 이 값이 켜져 있으면 다음 뒤로가기는 「더 없음(0)」이다.
    (안 켜면 목록을 닫은 다음 뒤로가기가 목록을 다시 열어 무한 반복한다 — 12/24 확인) */
 let backRoot = false;
@@ -3870,7 +3870,7 @@ function renderNotifyButton(){
   if(perm === 'denied'){
     btn.innerHTML = ICON.bellOff;
     btn.setAttribute('aria-label', '알림이 차단됨');
-    btn.title = '알림이 차단돼 있어요 — 브라우저 설정에서 이 사이트 알림을 허용으로 바꿔 주세요';
+    btn.title = '알림이 차단돼 있어요 — 크롬 설정 → 사이트 설정 → 알림의 「사이트에서 알림 전송 허용」과 크롬 앱 알림을 확인해 주세요';
   } else if(on){
     btn.innerHTML = ICON.bell;
     btn.setAttribute('aria-label', '알림 끄기');
@@ -3906,6 +3906,16 @@ async function pushSyncMuted(){
   if(!api.authed || !api.token) return;
   try { await api.pushSetMuted(mutedChannels()); } catch(e){}
 }
+async function pushDiagText(){
+  let perm = '알수없음';
+  try { perm = Notification.permission; } catch(e){}
+  let sw = '없음', sub = '없음';
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    if(reg){ sw = reg.active ? '켜짐' : '준비중'; const s = await reg.pushManager.getSubscription(); sub = s ? '있음' : '없음'; }
+  } catch(e){}
+  return '권한=' + perm + ' · 서비스워커=' + sw + ' · 구독=' + sub;
+}
 async function pushEnsureSubscribed(interactive){
   if(!pushSupported() || !api.authed) return false;
   let perm = Notification.permission;
@@ -3914,7 +3924,7 @@ async function pushEnsureSubscribed(interactive){
   }
   pushState.permission = perm;
   if(perm === 'denied'){
-    if(interactive) toast('알림이 차단돼 있어요 — 브라우저 설정에서 이 사이트 알림을 허용으로 바꿔 주세요');
+    if(interactive) toast('알림이 차단됨 — ' + await pushDiagText() + ' · 크롬 설정 → 사이트 설정 → 알림의 「사이트에서 알림 전송 허용」과 크롬 앱 알림을 확인해 주세요');
     renderNotifyButton(); return false;
   }
   if(perm !== 'granted'){
