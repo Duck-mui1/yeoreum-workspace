@@ -1172,6 +1172,7 @@ class SupabaseAdapter {
     this.onChange = null;
     this._pollTimer = null;
     this._lastSig = '';
+    this._chanSeq = 0; /* v45: 사용자가 방을 고른 횟수 — 새로고침 응답이 그 선택을 덮어쓰지 않게 하는 표식 */
     this._busy = false;
     this._serverOffset = 0;
     this._otherSyncAt = 0;
@@ -1261,9 +1262,16 @@ class SupabaseAdapter {
   async refreshAll(){
     if(!this.authed || this._busy) return;
     this._busy = true;
+    const wantSeq = this._chanSeq;  /* v45: 요청을 보낸 시점의 방 선택 번호 */
+    const wantId = this.state.activeChannel || null;
     try {
-      const data = await this._rpc('ws_sync', { p_token: this.token, p_channel_id: this.state.activeChannel || null, p_limit: 200 });
-      this._applySync(data, true);
+      const data = await this._rpc('ws_sync', { p_token: this.token, p_channel_id: wantId, p_limit: 200 });
+      this._applySync(data, true, wantSeq);
+      if(wantSeq !== this._chanSeq){
+        /* v45: 응답을 기다리는 사이 다른 방을 골랐으면 그 방 내용을 곧바로 한 번 더 받아 온다 */
+        const self = this;
+        this._later(function(){ self.refreshAll().catch(function(){}); });
+      }
       /* v44 (준형 님 12/25 23:33): 앱에 처음 들어왔다고 모든 방을 읽음으로 지우지 않는다 —
          안 읽은 숫자는 그 알림이 있는 방을 열 때만 지워진다. 설치 직후 폭주는 ensureReadState()의
          첫 기준선(방별 마지막 글 시각)이 막아 준다. */
@@ -1339,7 +1347,7 @@ class SupabaseAdapter {
       if(changed && self.authed) self._notify();
     });
   }
-  _applySync(data, emit){
+  _applySync(data, emit, wantSeq){
     if(!data) return;
     /* ws_sync 의 server_time 으로 서버 시계 오차를 보정 */
     if(data.server_time){ const st = msOf(data.server_time); if(st) this._serverOffset = st - Date.now(); }
@@ -1366,7 +1374,13 @@ class SupabaseAdapter {
     ais.forEach(function(a){ nameRegistry[a.id] = { name: a.name, kind: 'ai', badge: a.badge, role: a.role, color: a.color }; });
     const msgsByCh = Object.assign({}, s.messages), tasksByCh = Object.assign({}, s.tasks), resByCh = Object.assign({}, s.resources);
     const channel = data.channel || null;
-    const activeChannel = channel ? channel.id : null;
+    /* v45 (준형 님 12/26 09:48): 새로고침(ws_sync) 응답이 그 사이에 사용자가 고른 방을 덮어쓰지 않게 한다.
+       예전에는 응답에 실린 방(요청을 보낼 때 보던 방)으로 activeChannel 을 무조건 되돌려서,
+       방을 고르고 글을 쓰는 사이 4초 주기 새로고침이 끝나면 공지방으로 돌아갔다. */
+    const userPicked = (typeof wantSeq === 'number' && wantSeq !== this._chanSeq);
+    const curChannel = this.state.activeChannel;
+    let activeChannel = channel ? channel.id : null;
+    if(curChannel && (userPicked || !channel)) activeChannel = curChannel;
     if(channel){
       msgsByCh[channel.id] = (channel.messages || []).map(function(m){
         const aid = m.agent_id || ('gone_' + (m.author_name || 'unknown'));
@@ -1487,6 +1501,7 @@ class SupabaseAdapter {
     const ws = s.workspaces.find(function(w){ return w.id === ch.wsId; });
     if(!ws || ws.archived) return null;
     s.activeChannel = id; s.activeWorkspace = ws.id; if(ws.collapsed) ws.collapsed = false;
+    this._chanSeq++;  /* v45: 사용자가 방을 골랐다 — 앞서 보낸 새로고침 응답이 이 방을 되돌리지 못하게 */
     const self = this;
     if(this.authed) this._later(function(){ self.refreshAll().catch(function(){}); });
     return ch;
@@ -2167,7 +2182,9 @@ function renderComposer(){
   const ta = $('#composer-input'); const comp = $('#composer');
   if(!ch){ comp.classList.add('disabled'); ta.disabled = true; ta.placeholder = '채팅방이 없습니다'; return; }
   comp.classList.remove('disabled'); ta.disabled = false;
-  ta.placeholder = me.name + (me.kind === 'human' ? '' : '(AI)') + ' → #' + ch.name + ' 에 메시지 보내기';
+  /* v45: 글을 쓰던 방과 지금 방이 다르면 입력창에 먼저 알린다 */
+  const moved = !!(composeChannelId && composeChannelId !== ch.id && ta.value.trim());
+  ta.placeholder = (moved ? '⚠️ 쓰던 방에서 바뀌었습니다 · ' : '') + me.name + (me.kind === 'human' ? '' : '(AI)') + ' → #' + ch.name + ' 에 메시지 보내기';
 }
 
 /* ================= RENDER: MESSAGES ================= */
@@ -2698,6 +2715,7 @@ function restoreComposer(chId, text, atts){
 
 /* ===== 답변(인용) ===== */
 let replyTarget = null;
+let composeChannelId = null; /* v45: 글을 쓰기 시작한 방 — 보내기 직전에 방이 바뀌었는지 확인용 */
 function findMsgById(id){
   const ch = currentChannel(); if(!ch || !id) return null;
   const msgs = api.listMessages(ch.id);
@@ -2732,6 +2750,11 @@ async function sendMessage(){
   const ch = currentChannel(); if(!ch || attUploading) return;
   const ta = $('#composer-input'); const text = ta.value.replace(/\s+$/, '');
   if(!text.trim() && !pendingAtts.length) return;
+  /* v45 (준형 님 12/26): 글을 쓰던 방과 지금 방이 다르면 그냥 보내지 않고 한 번 확인받는다 */
+  if(text.trim() && composeChannelId && composeChannelId !== ch.id){
+    toast('방이 바뀌었어요 — 「' + ch.name + '」로 보냅니다. 한 번 더 눌러 주세요');
+    composeChannelId = ch.id; renderComposer(); return;
+  }
   const comp = $('#composer');
   if(pendingAtts.length){
     if(!r2Ready()){ toast('사진·영상 업로드는 R2 연결 후 바로 동작해요'); return; }
@@ -2753,6 +2776,7 @@ async function sendMessage(){
       }
       clearPendingAtts();
       api.sendMessage(ch.id, text, api.state.me, attachments, replyTarget ? replyTarget.id : null);
+      composeChannelId = null;
       clearReplyTarget();
       ta.value = ''; autoGrow(ta); closeMention(); renderMessages(true); ta.focus();
     } finally {
@@ -2761,6 +2785,7 @@ async function sendMessage(){
     return;
   }
   api.sendMessage(ch.id, text, api.state.me, [], replyTarget ? replyTarget.id : null);
+  composeChannelId = null;
   clearReplyTarget();
   ta.value = ''; autoGrow(ta); closeMention();
   renderMessages(true);
@@ -3505,7 +3530,12 @@ function bindEvents(){
     });
   }
   const ta = $('#composer-input');
-  ta.addEventListener('input', function(){ autoGrow(ta); updateMention(); });
+  ta.addEventListener('input', function(){
+    autoGrow(ta); updateMention();
+    /* v45: 글을 쓰기 시작한 방을 기억한다 */
+    if(!composeChannelId && ta.value.trim()) composeChannelId = api.state.activeChannel;
+    if(composeChannelId && composeChannelId !== api.state.activeChannel) renderComposer();
+  });
   ta.addEventListener('click', updateMention);
   ta.addEventListener('keydown', function(e){
     if(mention.open){
