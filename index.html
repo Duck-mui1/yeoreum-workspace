@@ -2824,7 +2824,7 @@ window.addEventListener('popstate', function(ev){
 /* v33 (준형님 12/24 08:49): 앱(WebView) 안에서는 화면 이력이 안 쌓여 뒤로가기가 한 단계 못 가고 앱만 꺼졌다.
    앱이 뒤로가기를 누를 때 window.wsBack() 을 불러 「한 단계 되돌렸으면 1 / 더 되돌릴 게 없으면 0」을 받아 간다.
    순서: 사진 → 채팅방 → 방 목록 → 0(앱이 「한 번 더 누르면 종료」로 처리). */
-window.WEB_VER = 'v45';
+window.WEB_VER = 'v46';
 /* 뒤로가기로 방 목록을 한 번 보여 줬는지. 이 값이 켜져 있으면 다음 뒤로가기는 「더 없음(0)」이다.
    (안 켜면 목록을 닫은 다음 뒤로가기가 목록을 다시 열어 무한 반복한다 — 12/24 확인) */
 let backRoot = false;
@@ -3900,7 +3900,17 @@ async function pushRegisterSubscription(sub){
   const p256dh = keys.p256dh || pushBufToB64(sub.getKey && sub.getKey('p256dh'));
   const auth = keys.auth || pushBufToB64(sub.getKey && sub.getKey('auth'));
   pushState.endpoint = sub.endpoint;
-  return api.pushSubscribe(sub.endpoint, p256dh, auth);
+  /* v46: 서버 등록 결과를 화면에 남긴다 */
+  try {
+    const res = await api.pushSubscribe(sub.endpoint, p256dh, auth);
+    window.__pushSub = { at: Date.now(), ok: true, tail: pushSubTail(sub.endpoint) };
+    pushRefreshState();
+    return res;
+  } catch(e) {
+    window.__pushSub = { at: Date.now(), ok: false, reason: pushSubReason(e) };
+    pushRefreshState();
+    throw e;
+  }
 }
 async function pushSyncMuted(){
   if(!api.authed || !api.token) return;
@@ -3934,7 +3944,13 @@ async function pushEnsureSubscribed(interactive){
   const reg = await navigator.serviceWorker.ready;
   let sub = await reg.pushManager.getSubscription();
   if(!sub){
-    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: pushB64ToU8(CONFIG.PUSH_VAPID_PUBLIC_KEY) });
+    try {
+      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: pushB64ToU8(CONFIG.PUSH_VAPID_PUBLIC_KEY) });
+    } catch(e) {
+      window.__pushSub = { at: Date.now(), ok: false, reason: pushSubReason(e) };
+      pushRefreshState();
+      throw e;
+    }
   }
   await pushRegisterSubscription(sub);
   await pushSyncMuted();
@@ -3974,7 +3990,7 @@ async function pushToggle(){
     if(pushState.subscribed){ await pushDisable(); }
     else {
       const ok = await pushEnsureSubscribed(true);
-      if(ok) toast('🔔 알림을 켰어요 · 앱을 닫아도 새 글이 오면 알려 드려요');
+      if(ok) toast('🔔 알림을 켰어요 · 구독 등록 ' + pushSubText());
       else if(('Notification' in window) && Notification.permission === 'default') showPushHelp();
     }
   } catch(e){
@@ -3993,7 +4009,8 @@ function showPushHelp(){
     box.style.cssText = 'position:fixed;left:12px;right:12px;top:56px;z-index:99999;background:#1f2230;color:#eef;border:1px solid #4a5070;border-radius:12px;padding:12px 14px;font-size:13px;line-height:1.5;box-shadow:0 6px 20px rgba(0,0,0,.45)';
     box.innerHTML = '<b>알림을 켜려면 한 번만 손으로 허용해 주세요</b><br>'
       + '크롬 오른쪽 위 <b>⋮</b> → <b>설정</b> → <b>사이트 설정</b> → <b>알림</b> 에서 이 사이트(duck-mui1.github.io)를 <b>허용</b>으로 바꾼 뒤, 아래 「다시 확인」을 눌러 주세요.'
-      + '<div style="margin-top:8px;opacity:.8;font-size:12px">마지막 요청: ' + pushLastText() + '</div>';
+      + '<div style="margin-top:8px;opacity:.8;font-size:12px">마지막 요청: ' + pushLastText() + '</div>'
+      + '<div style="margin-top:4px;opacity:.8;font-size:12px">구독 등록: ' + pushSubText() + '</div>';
     const row = document.createElement('div');
     row.style.cssText = 'margin-top:10px;display:flex;gap:8px;justify-content:flex-end';
     const again = document.createElement('button');
@@ -4018,6 +4035,27 @@ function showPushHelp(){
     row.appendChild(again); row.appendChild(close); box.appendChild(row);
     document.body.appendChild(box);
   } catch(e){}
+}
+/* v46: 구독 등록 결과를 화면에 한 줄로 남긴다(성공/실패·시각·주소 끝 6자만) */
+function pushSubTail(endpoint){
+  try { return String(endpoint || '').replace(/^https?:\/\//, '').slice(-6) || '------'; } catch(e){ return '------'; }
+}
+function pushSubReason(e){
+  const m = String((e && e.message) || e || '');
+  if(/permission|denied|NotAllowed|NotAllowedError/i.test(m)) return '권한 거부';
+  if(/push service|AbortError|Registration failed|pushServiceError/i.test(m)) return '푸시 서비스 오류';
+  if(/fetch|network|Failed to fetch|timeout/i.test(m)) return '서버 연결 실패';
+  return m ? m.slice(0, 40) : '알 수 없음';
+}
+function pushSubText(){
+  try {
+    const s = window.__pushSub;
+    if(!s) return '아직 없음';
+    const d = new Date(s.at);
+    const hh = ('0'+d.getHours()).slice(-2) + ':' + ('0'+d.getMinutes()).slice(-2) + ':' + ('0'+d.getSeconds()).slice(-2);
+    if(s.ok) return '성공 · ' + hh + ' · 주소 끝 ' + (s.tail || '------');
+    return '실패(' + (s.reason || '알 수 없음') + ') · ' + hh;
+  } catch(e){ return '알 수 없음'; }
 }
 function pushLastText(){
   try {
