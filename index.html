@@ -2824,7 +2824,7 @@ window.addEventListener('popstate', function(ev){
 /* v33 (준형님 12/24 08:49): 앱(WebView) 안에서는 화면 이력이 안 쌓여 뒤로가기가 한 단계 못 가고 앱만 꺼졌다.
    앱이 뒤로가기를 누를 때 window.wsBack() 을 불러 「한 단계 되돌렸으면 1 / 더 되돌릴 게 없으면 0」을 받아 간다.
    순서: 사진 → 채팅방 → 방 목록 → 0(앱이 「한 번 더 누르면 종료」로 처리). */
-window.WEB_VER = 'v43';
+window.WEB_VER = 'v44';
 /* 뒤로가기로 방 목록을 한 번 보여 줬는지. 이 값이 켜져 있으면 다음 뒤로가기는 「더 없음(0)」이다.
    (안 켜면 목록을 닫은 다음 뒤로가기가 목록을 다시 열어 무한 반복한다 — 12/24 확인) */
 let backRoot = false;
@@ -3965,10 +3965,17 @@ async function pushToggle(){
   pushState.busy = true;
   const btn = $('#notify-toggle'); if(btn) btn.disabled = true;
   try {
+    /* v44: 권한 요청은 클릭 직후 가장 먼저, 어떤 await 보다도 앞에서 던진다(사용자 제스처 유지) */
+    let pre = null;
+    if(!pushState.subscribed && pushSupported() && ('Notification' in window) && Notification.permission === 'default'){
+      try { pre = Notification.requestPermission(); } catch(e){ pre = null; }
+    }
+    if(pre){ try { await pre; } catch(e){} }
     if(pushState.subscribed){ await pushDisable(); }
     else {
       const ok = await pushEnsureSubscribed(true);
       if(ok) toast('🔔 알림을 켰어요 · 앱을 닫아도 새 글이 오면 알려 드려요');
+      else if(('Notification' in window) && Notification.permission === 'default') showPushHelp();
     }
   } catch(e){
     toast('⚠️ 알림 설정에 실패했어요 — ' + ((e && e.message) || '브라우저 오류'));
@@ -3977,6 +3984,30 @@ async function pushToggle(){
   if(btn) btn.disabled = false;
   pushRefreshState();
 }
+/* v44: 크롬이 권한 창을 조용히 건너뛰었을 때(권한=default 그대로) 손으로 켜는 길을 화면에 남긴다 */
+function showPushHelp(){
+  try {
+    if(document.getElementById('push-help')) return;
+    const box = document.createElement('div');
+    box.id = 'push-help';
+    box.style.cssText = 'position:fixed;left:12px;right:12px;top:56px;z-index:99999;background:#1f2230;color:#eef;border:1px solid #4a5070;border-radius:12px;padding:12px 14px;font-size:13px;line-height:1.5;box-shadow:0 6px 20px rgba(0,0,0,.45)';
+    box.innerHTML = '<b>알림을 켜려면 한 번만 손으로 허용해 주세요</b><br>'
+      + '크롬 오른쪽 위 <b>⋮</b> → <b>설정</b> → <b>사이트 설정</b> → <b>알림</b> 에서 이 사이트(duck-mui1.github.io)를 <b>허용</b>으로 바꾼 뒤, 아래 「다시 확인」을 눌러 주세요.';
+    const row = document.createElement('div');
+    row.style.cssText = 'margin-top:10px;display:flex;gap:8px;justify-content:flex-end';
+    const again = document.createElement('button');
+    again.textContent = '다시 확인';
+    again.style.cssText = 'padding:6px 12px;border-radius:8px;border:1px solid #6a72a0;background:#2b3050;color:#fff;font-size:13px';
+    again.onclick = function(){ hidePushHelp(); pushRefreshState(); pushToggle(); };
+    const close = document.createElement('button');
+    close.textContent = '닫기';
+    close.style.cssText = 'padding:6px 12px;border-radius:8px;border:1px solid #4a5070;background:transparent;color:#ccd;font-size:13px';
+    close.onclick = hidePushHelp;
+    row.appendChild(again); row.appendChild(close); box.appendChild(row);
+    document.body.appendChild(box);
+  } catch(e){}
+}
+function hidePushHelp(){ try { const b = document.getElementById('push-help'); if(b) b.remove(); } catch(e){} }
 /* 로그인·입장 직후: 상태 갱신 + (켜 둔 적 있으면) 조용히 다시 등록
    — 같은 브라우저에서 다른 계정으로 입장하면 이 기기(endpoint) 주인이 바뀐다. */
 async function pushAfterAuth(){
