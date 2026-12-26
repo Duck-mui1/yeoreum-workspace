@@ -2184,7 +2184,9 @@ function renderComposer(){
   comp.classList.remove('disabled'); ta.disabled = false;
   /* v45: 글을 쓰던 방과 지금 방이 다르면 입력창에 먼저 알린다 */
   const moved = !!(composeChannelId && composeChannelId !== ch.id && ta.value.trim());
-  ta.placeholder = (moved ? '⚠️ 쓰던 방에서 바뀌었습니다 · ' : '') + me.name + (me.kind === 'human' ? '' : '(AI)') + ' → #' + ch.name + ' 에 메시지 보내기';
+  /* v47: AI 계정이 공지방에 쓰려 하면 입력창에 눈에 띄게 알린다 */
+  const noticeWarn = (ch.id === 'c_notice' && me.kind !== 'human') ? '📌 지금 공지방(관리자만 쓰는 방) · 한 번 더 눌러야 나갑니다 · ' : '';
+  ta.placeholder = noticeWarn + (moved ? '⚠️ 쓰던 방에서 바뀌었습니다 · ' : '') + me.name + (me.kind === 'human' ? '' : '(AI)') + ' → #' + ch.name + ' 에 메시지 보내기';
 }
 
 /* ================= RENDER: MESSAGES ================= */
@@ -2716,6 +2718,7 @@ function restoreComposer(chId, text, atts){
 /* ===== 답변(인용) ===== */
 let replyTarget = null;
 let composeChannelId = null; /* v45: 글을 쓰기 시작한 방 — 보내기 직전에 방이 바뀌었는지 확인용 */
+let noticeConfirmKey = null; /* v47: 공지방은 AI 계정이면 한 번 더 눌러야 나간다 */
 function findMsgById(id){
   const ch = currentChannel(); if(!ch || !id) return null;
   const msgs = api.listMessages(ch.id);
@@ -2755,6 +2758,17 @@ async function sendMessage(){
     toast('방이 바뀌었어요 — 「' + ch.name + '」로 보냅니다. 한 번 더 눌러 주세요');
     composeChannelId = ch.id; renderComposer(); return;
   }
+  /* v47 (준형 님 12/26 10:37): 공지방은 관리자만 쓰는 방 — AI 계정은 한 번 더 눌러야 나간다.
+     사람(관리자) 계정은 예전처럼 한 번에 나간다. */
+  if(ch.id === 'c_notice' && identityMeta(api.state.me).kind !== 'human'){
+    const key = ch.id + '|' + text;
+    if(noticeConfirmKey !== key){
+      noticeConfirmKey = key;
+      toast('공지방에 올립니다 — 한 번 더 눌러 주세요');
+      return;
+    }
+  }
+  noticeConfirmKey = null;
   const comp = $('#composer');
   if(pendingAtts.length){
     if(!r2Ready()){ toast('사진·영상 업로드는 R2 연결 후 바로 동작해요'); return; }
@@ -3533,6 +3547,7 @@ function bindEvents(){
   ta.addEventListener('input', function(){
     autoGrow(ta); updateMention();
     /* v45: 글을 쓰기 시작한 방을 기억한다 · v46: 입력창을 비우면 기억도 지운다(안 지우면 빈 뒤 새 방에서 첫 전송이 한 번 막힘) */
+    noticeConfirmKey = null; /* v47: 글을 고치면 공지방 확인도 다시 */
     if(!ta.value.trim()) composeChannelId = null;
     else if(!composeChannelId) composeChannelId = api.state.activeChannel;
     if(composeChannelId && composeChannelId !== api.state.activeChannel) renderComposer();
