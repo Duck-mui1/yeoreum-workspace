@@ -2824,7 +2824,7 @@ window.addEventListener('popstate', function(ev){
 /* v33 (준형님 12/24 08:49): 앱(WebView) 안에서는 화면 이력이 안 쌓여 뒤로가기가 한 단계 못 가고 앱만 꺼졌다.
    앱이 뒤로가기를 누를 때 window.wsBack() 을 불러 「한 단계 되돌렸으면 1 / 더 되돌릴 게 없으면 0」을 받아 간다.
    순서: 사진 → 채팅방 → 방 목록 → 0(앱이 「한 번 더 누르면 종료」로 처리). */
-window.WEB_VER = 'v44';
+window.WEB_VER = 'v45';
 /* 뒤로가기로 방 목록을 한 번 보여 줬는지. 이 값이 켜져 있으면 다음 뒤로가기는 「더 없음(0)」이다.
    (안 켜면 목록을 닫은 다음 뒤로가기가 목록을 다시 열어 무한 반복한다 — 12/24 확인) */
 let backRoot = false;
@@ -3992,13 +3992,25 @@ function showPushHelp(){
     box.id = 'push-help';
     box.style.cssText = 'position:fixed;left:12px;right:12px;top:56px;z-index:99999;background:#1f2230;color:#eef;border:1px solid #4a5070;border-radius:12px;padding:12px 14px;font-size:13px;line-height:1.5;box-shadow:0 6px 20px rgba(0,0,0,.45)';
     box.innerHTML = '<b>알림을 켜려면 한 번만 손으로 허용해 주세요</b><br>'
-      + '크롬 오른쪽 위 <b>⋮</b> → <b>설정</b> → <b>사이트 설정</b> → <b>알림</b> 에서 이 사이트(duck-mui1.github.io)를 <b>허용</b>으로 바꾼 뒤, 아래 「다시 확인」을 눌러 주세요.';
+      + '크롬 오른쪽 위 <b>⋮</b> → <b>설정</b> → <b>사이트 설정</b> → <b>알림</b> 에서 이 사이트(duck-mui1.github.io)를 <b>허용</b>으로 바꾼 뒤, 아래 「다시 확인」을 눌러 주세요.'
+      + '<div style="margin-top:8px;opacity:.8;font-size:12px">마지막 요청: ' + pushLastText() + '</div>';
     const row = document.createElement('div');
     row.style.cssText = 'margin-top:10px;display:flex;gap:8px;justify-content:flex-end';
     const again = document.createElement('button');
     again.textContent = '다시 확인';
     again.style.cssText = 'padding:6px 12px;border-radius:8px;border:1px solid #6a72a0;background:#2b3050;color:#fff;font-size:13px';
-    again.onclick = function(){ hidePushHelp(); pushRefreshState(); pushToggle(); };
+    again.onclick = function(){
+      hidePushHelp();
+      /* v45: 탭 처리의 첫 줄에서 곧바로 권한을 요청한다(그 앞에 await·네트워크 호출 없음) */
+      let pr = null;
+      try { pr = Notification.requestPermission(); } catch(e){ window.__pushErr = String(e); }
+      Promise.resolve(pr).then(function(res){
+        window.__pushLast = { at: Date.now(), res: res };
+        pushRefreshState(); pushToggle();
+      }, function(err){
+        window.__pushErr = String(err); pushRefreshState(); pushToggle();
+      });
+    };
     const close = document.createElement('button');
     close.textContent = '닫기';
     close.style.cssText = 'padding:6px 12px;border-radius:8px;border:1px solid #4a5070;background:transparent;color:#ccd;font-size:13px';
@@ -4006,6 +4018,15 @@ function showPushHelp(){
     row.appendChild(again); row.appendChild(close); box.appendChild(row);
     document.body.appendChild(box);
   } catch(e){}
+}
+function pushLastText(){
+  try {
+    if(window.__pushErr) return '오류 ' + window.__pushErr;
+    if(!window.__pushLast) return '아직 없음';
+    const d = new Date(window.__pushLast.at);
+    const hh = ('0'+d.getHours()).slice(-2) + ':' + ('0'+d.getMinutes()).slice(-2) + ':' + ('0'+d.getSeconds()).slice(-2);
+    return hh + ' → ' + window.__pushLast.res;
+  } catch(e){ return '알 수 없음'; }
 }
 function hidePushHelp(){ try { const b = document.getElementById('push-help'); if(b) b.remove(); } catch(e){} }
 /* 로그인·입장 직후: 상태 갱신 + (켜 둔 적 있으면) 조용히 다시 등록
@@ -4061,7 +4082,15 @@ function syncViewStateToSW(){
 }
 function initPushUI(){
   const btn = $('#notify-toggle');
-  if(btn) btn.addEventListener('click', pushToggle);
+  if(btn) btn.addEventListener('click', function(){
+    /* v45: 클릭 처리의 첫 줄에서 권한 요청(앞에 await 없음) */
+    if(!pushState.subscribed && ('Notification' in window) && Notification.permission === 'default'){
+      let pr = null;
+      try { pr = Notification.requestPermission(); } catch(e){ window.__pushErr = String(e); }
+      Promise.resolve(pr).then(function(res){ window.__pushLast = { at: Date.now(), res: res }; pushRefreshState(); }, function(err){ window.__pushErr = String(err); });
+    }
+    pushToggle();
+  });
   setTimeout(function(){ syncMuteToSW(); syncViewStateToSW(); }, 1500);
   document.addEventListener('visibilitychange', function(){ if(document.visibilityState === 'visible') setTimeout(syncMuteToSW, 300); });
   if('serviceWorker' in navigator){
