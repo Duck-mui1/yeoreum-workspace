@@ -1256,8 +1256,11 @@ class SupabaseAdapter {
   }
   _startPolling(){
     if(this._pollTimer) clearInterval(this._pollTimer);
+    if(this._hiddenTimer) clearInterval(this._hiddenTimer);
     const self = this;
     this._pollTimer = setInterval(function(){ if(document.visibilityState === 'visible' && self.authed) self.refreshAll().catch(function(){}); }, 4000);
+    /* v47: 화면이 꺼졌거나 다른 앱을 보고 있어도 60초에 한 번 확인한다(새 글을 알림으로 알리기 위해) */
+    this._hiddenTimer = setInterval(function(){ if(document.visibilityState !== 'visible' && self.authed) self.refreshAll().catch(function(){}); }, 60000);
   }
   async refreshAll(){
     if(!this.authed || this._busy) return;
@@ -1987,9 +1990,42 @@ function unreadBadgeHtml(n, extraClass){
   const label = n > 99 ? '99+' : String(n);
   return '<span class="unread-badge' + (extraClass ? ' ' + extraClass : '') + '" data-unread="' + n + '" aria-label="안 읽은 메시지 ' + n + '개">' + label + '</span>';
 }
+/* v47 — 페이지가 살아 있는 동안(화면이 꺼졌거나 다른 앱을 보고 있을 때) 새 글을 알림으로 띄운다.
+   앱을 완전히 종료하면 페이지가 없으므로 이 경로는 돌지 않는다(그때는 푸시만). */
+function notifyLocalNewMessages(total){
+  try {
+    if(!('Notification' in window) || Notification.permission !== 'granted') return;
+    if(pushState && pushState.subscribed) return;          /* 푸시가 켜져 있으면 중복 방지 */
+    if(document.visibilityState === 'visible') return;      /* 보고 있으면 띄우지 않는다 */
+    const last = parseInt(localStorage.getItem('ws-local-notified') || '0', 10) || 0;
+    if(total <= 0){ localStorage.setItem('ws-local-notified', '0'); return; }
+    if(total <= last){ if(total < last) localStorage.setItem('ws-local-notified', String(total)); return; }
+    localStorage.setItem('ws-local-notified', String(total));
+    let chId = '', chName = '';
+    try {
+      const map = unreadMap();
+      (api.state.channels || []).forEach(function(c){
+        if(!chId && (map[c.id] || 0) > 0 && !isChannelMuted(c.id)){ chId = c.id; chName = c.name || ''; }
+      });
+    } catch(e){}
+    navigator.serviceWorker.ready.then(function(reg){
+      return reg.showNotification('여름이네 작업실', {
+        body: '새 글 ' + total + '개' + (chName ? ' · ' + chName : ''),
+        icon: './icons/icon-192.png?v=2',
+        badge: './icons/notify-badge.png',
+        tag: 'ws-local',
+        renotify: true,
+        data: { url: './?ch=' + encodeURIComponent(chId), channel_id: chId },
+        vibrate: [80, 40, 80]
+      });
+    }).catch(function(){});
+  } catch(e){}
+}
 function updateDocumentBadge(total, force){
   const title = total > 0 ? '(' + total + ') 여름이네 작업실' : '여름이네 작업실';
   if(document.title !== title) document.title = title;
+  /* v47: 새 글이 늘었고 화면이 안 보이면 서비스워커로 알림을 띄운다(푸시 구독이 있으면 그쪽이 알리므로 건너뜀) */
+  if(total !== lastAppBadgeTotal) notifyLocalNewMessages(total);
   if(total === lastAppBadgeTotal && !force) return;
   lastAppBadgeTotal = total;
   try {
@@ -2824,7 +2860,7 @@ window.addEventListener('popstate', function(ev){
 /* v33 (준형님 12/24 08:49): 앱(WebView) 안에서는 화면 이력이 안 쌓여 뒤로가기가 한 단계 못 가고 앱만 꺼졌다.
    앱이 뒤로가기를 누를 때 window.wsBack() 을 불러 「한 단계 되돌렸으면 1 / 더 되돌릴 게 없으면 0」을 받아 간다.
    순서: 사진 → 채팅방 → 방 목록 → 0(앱이 「한 번 더 누르면 종료」로 처리). */
-window.WEB_VER = 'v46';
+window.WEB_VER = 'v47';
 /* 뒤로가기로 방 목록을 한 번 보여 줬는지. 이 값이 켜져 있으면 다음 뒤로가기는 「더 없음(0)」이다.
    (안 켜면 목록을 닫은 다음 뒤로가기가 목록을 다시 열어 무한 반복한다 — 12/24 확인) */
 let backRoot = false;
