@@ -5,7 +5,7 @@
 'use strict';
 
 var CACHE_PREFIX = 'yeoreum-ws-';
-var CACHE_NAME = 'yeoreum-ws-v54';
+var CACHE_NAME = 'yeoreum-ws-v55';
 
 /* 알림 배지 카운터 저장용 — 'yeoreum-ws-' 접두사가 아니라 캐시 정리(cleanupStaleCaches)에 지워지지 않는다. */
 var META_CACHE = 'yeoreum-meta-v1';
@@ -22,6 +22,7 @@ var CORE_ASSETS = [
   './js/config.js',
   './manifest.json',
   './icons/icon-192.png?v=2',
+  './icons/sdrpg-192.webp',
   './icons/icon-512.png?v=2',
   './icons/icon-maskable-512.png?v=2',
   './icons/apple-touch-icon.png?v=2'
