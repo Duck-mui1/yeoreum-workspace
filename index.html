@@ -303,6 +303,19 @@ html[data-theme="light"] .backend-badge.on{color:#1a7340}
 .msg:hover .msg-reply-btn,.msg-reply-btn:focus{opacity:1}
 .msg-del-btn{position:absolute;right:52px;top:-2px;opacity:0;transition:opacity .12s;background:var(--bg-elev);border:1px solid var(--border);border-radius:7px;color:#b4342a;font-size:11px;font-weight:700;padding:3px 7px;cursor:pointer}
 .msg:hover .msg-del-btn,.msg-del-btn:focus{opacity:1}
+/* v55: 방 상단 고정(핀) */
+.msg-pin-btn{position:absolute;right:96px;top:-2px;opacity:0;transition:opacity .12s;background:var(--bg-elev);border:1px solid var(--border);border-radius:7px;color:#8a6a1e;font-size:11px;font-weight:700;padding:3px 7px;cursor:pointer}
+.msg:hover .msg-pin-btn,.msg-pin-btn:focus{opacity:1}
+.pinbar{display:flex;flex-direction:column;gap:2px;padding:6px 14px 7px;border-bottom:1px solid var(--border);background:var(--bg-elev)}
+.pinbar[hidden]{display:none}
+.pinbar-head{font-size:11px;font-weight:700;color:var(--text-dim);letter-spacing:.02em}
+.pin-item{display:flex;align-items:center;gap:6px}
+.pin-jump{flex:1;min-width:0;display:flex;align-items:baseline;gap:6px;text-align:left;background:none;border:0;padding:2px 0;cursor:pointer;color:var(--text);font:inherit;font-size:12px;overflow:hidden}
+.pin-jump b{flex:none;color:var(--text-dim);font-weight:700}
+.pin-jump span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pin-off{flex:none;background:none;border:0;color:var(--text-dim);font-size:14px;line-height:1;padding:2px 4px;cursor:pointer;border-radius:5px}
+.pin-off:hover{background:var(--hover,#e9eef5);color:#b4342a}
+@media (hover:none),(pointer:coarse){.msg-pin-btn{padding:5px 9px;font-size:12px}}
 /* v32: 폰에는 「마우스 올리기」가 없어 답변·삭제 버튼을 누를 수 없던 문제 — 글을 한 번 탭하면 그 글에서만 버튼이 보인다 */
 @media (hover:none),(pointer:coarse){.msg-del-btn,.msg-reply-btn{padding:5px 9px;font-size:12px}}
 .msg.actions-on .msg-del-btn,.msg.actions-on .msg-reply-btn{opacity:1}
@@ -719,6 +732,7 @@ html[data-theme="light"] .pill-green{color:#1a7340}
         <button class="icon-btn" id="open-admin-top" data-ic="gear" aria-label="관리자 설정" title="관리자 설정"></button>
       </div>
     </header>
+    <div class="pinbar" id="pinbar" hidden></div>
     <section class="chat-scroll" id="chat-scroll" aria-label="메시지"><div class="messages" id="messages"></div></section>
     <footer class="composer" id="composer">
       <div class="mention-popup" id="mention-popup" role="listbox" hidden></div>
@@ -1279,11 +1293,23 @@ class SupabaseAdapter {
          안 읽은 숫자는 그 알림이 있는 방을 열 때만 지워진다. 설치 직후 폭주는 ensureReadState()의
          첫 기준선(방별 마지막 글 시각)이 막아 준다. */
       this._loadAvatars();
+      this._loadPinsSoon();
       /* ws_sync 는 선택한(보고 있는) 채널의 메시지만 준다 — 다른 채널의 새 글은 ws_list_messages 로 따로 확인 */
       this._maybeRefreshOtherChannels(false);
     } finally { this._busy = false; }
   }
   refreshOtherChannelsNow(){ this._maybeRefreshOtherChannels(true); }
+  /* v55: 고정(핀) 목록 — 8초에 한 번만 받아 온다 */
+  _loadPinsSoon(){
+    if(!this.authed || !this.loadPins) return;
+    const now = Date.now();
+    if(this._pinAt && (now - this._pinAt) < 8000) return;
+    this._pinAt = now;
+    const self = this;
+    this.loadPins(this.state.activeChannel).then(function(){
+      if(typeof renderPinbar === 'function') renderPinbar();
+    }).catch(function(){});
+  }
   /* 사진 아바타 — DB(ws_avatars)에 저장된 { 에이전트id: 사진주소 } 를 15초에 한 번 받아 온다 */
   async _loadAvatars(){
     if(!this.authed) return;
@@ -1598,6 +1624,31 @@ class SupabaseAdapter {
       self._notify();
       /* 서버가 준 이유는 _call이 이미 띄운다 — 여기서 다른 문구로 덮어쓰지 않는다 */
     });
+  }
+
+  /* v55: 방 상단 고정(핀) — 서버 ws_pins / ws_set_pin */
+  pins(chId){ return ((this.state.pins || {})[chId] || []).slice(); }
+  async loadPins(chId){
+    if(!this.authed || !chId) return [];
+    try {
+      const res = await this._rpc('ws_pins', { p_token: this.token, p_channel_id: chId });
+      const list = (res && Array.isArray(res.pins)) ? res.pins : [];
+      if(!this.state.pins) this.state.pins = {};
+      this.state.pins[chId] = list.map(function(p){
+        return { id: p.id, text: p.text || '', author: p.author_name || '', pinnedAt: msOf(p.pinned_at) };
+      });
+      return this.state.pins[chId];
+    } catch(e){
+      return (this.state.pins && this.state.pins[chId]) || [];
+    }
+  }
+  setPin(chId, id, on){
+    const self = this;
+    return this._call('ws_set_pin', { p_message_id: id, p_pinned: !!on }, function(res){
+      if(res && res.ok === false) toast('고정하지 못했습니다 — ' + (res.reason || '잠시 뒤 다시'));
+      self._pinAt = 0;
+      self._later(function(){ self.loadPins(chId).then(function(){ if(typeof renderPinbar === 'function') renderPinbar(); }); });
+    }, function(){});
   }
 
   /* ---- tasks ---- */
@@ -2423,16 +2474,17 @@ function renderMessages(scroll){
       }
     }
     const replyBtn = '<button type="button" class="msg-reply-btn" data-reply="' + esc(m.id) + '" title="이 글에 답변">답변</button>';
+    const pinBtn = '<button type="button" class="msg-pin-btn" data-pin="' + esc(m.id) + '" title="방 상단에 고정">고정</button>';
     const delBtn = (api.state.me && m.author === api.state.me)
       ? '<button type="button" class="msg-del-btn" data-del="' + esc(m.id) + '" title="이 글 지우기">삭제</button>' : '';
     if(grouped){
       html += '<div class="msg grouped" data-id="' + m.id + '">' +
         '<time class="gutter-time" datetime="' + isoOf(m.ts) + '">' + fmtGutterTime(m.ts) + '</time><div class="msg-avatar-spacer"></div>' +
-        '<div class="msg-main">' + replyBtn + delBtn + quoteHtml + textHtml + attHtml + '</div></div>';
+        '<div class="msg-main">' + replyBtn + pinBtn + delBtn + quoteHtml + textHtml + attHtml + '</div></div>';
     } else {
       html += '<div class="msg" data-id="' + m.id + '">' +
         '<div class="msg-avatar">' + avatarHtml(meta, { size: 38 }) + '</div>' +
-        '<div class="msg-main">' + replyBtn + delBtn +
+        '<div class="msg-main">' + replyBtn + pinBtn + delBtn +
           '<div class="msg-head"><span class="msg-author">' + esc(meta.name) + '</span>' + badgeHtml(meta) +
             (meta.kind === 'human' && meta.role === '관리자' ? '<span class="role-tag">관리자</span>' : '') +
             '<time class="msg-time" datetime="' + isoOf(m.ts) + '">' + fmtTime(m.ts) + '</time></div>' +
@@ -2442,7 +2494,22 @@ function renderMessages(scroll){
     prev = m;
   });
   box.innerHTML = html;
+  renderPinbar();
   if(forceBottom || chatStickBottom) scheduleScrollBottom();
+}
+
+/* v55: 방 상단 고정(핀) 배너 — 누르면 그 글로 이동, × 로 고정 해제 */
+function renderPinbar(){
+  const box = $('#pinbar'); if(!box) return;
+  const ch = currentChannel();
+  const pins = (ch && api.pins) ? api.pins(ch.id) : [];
+  if(!pins || !pins.length){ box.hidden = true; box.innerHTML = ''; return; }
+  box.hidden = false;
+  box.innerHTML = '<div class="pinbar-head">고정 ' + pins.length + '개</div>' + pins.map(function(p){
+    const one = String(p.text || '').replace(/\s+/g, ' ').slice(0, 90);
+    return '<div class="pin-item"><button type="button" class="pin-jump" data-pin-jump="' + esc(p.id) + '"><b>' + esc(p.author || '') + '</b><span>' + esc(one) + '</span></button>' +
+      '<button type="button" class="pin-off" data-unpin="' + esc(p.id) + '" title="고정 해제" aria-label="고정 해제">×</button></div>';
+  }).join('');
 }
 
 /* ================= RENDER: RIGHT PANEL ================= */
@@ -2876,7 +2943,7 @@ window.WS_CHANNEL_ORDER = {
   'g_69f0b9ae32': ['c_ex3c1z2orpwf','c_a317f8a5e0','c_sd_apk','c_b7ccf75ea4','c_8c106f5c74','c_d80d7f3266','c_sd_char','c_4c7d45cf84','c_sd_map','c_87cb65846c']
 };
 /* v50 (준형님 12/27 15:34 요청): SD RPG 카테고리 아이콘에 오리주화 그림 */
-window.WEB_VER = 'v54';
+window.WEB_VER = 'v55';
 /* 뒤로가기로 방 목록을 한 번 보여 줬는지. 이 값이 켜져 있으면 다음 뒤로가기는 「더 없음(0)」이다.
    (안 켜면 목록을 닫은 다음 뒤로가기가 목록을 다시 열어 무한 반복한다 — 12/24 확인) */
 let backRoot = false;
@@ -3585,12 +3652,46 @@ function bindEvents(){
         }
         return;
       }
+      const pbtn = e.target.closest('[data-pin]');
+      if(pbtn){
+        e.preventDefault(); e.stopPropagation();
+        const cur = currentChannel();
+        if(cur && api.setPin){
+          api.setPin(cur.id, pbtn.getAttribute('data-pin'), true);
+          if(typeof toast === 'function') toast('방 상단에 고정했습니다');
+        }
+        return;
+      }
       const q = e.target.closest('[data-quote-jump]');
       if(q){
         e.preventDefault();
         const id = q.getAttribute('data-quote-jump');
         const el = msgBox.querySelector('.msg[data-id="' + id + '"]');
         if(el){ el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('flash'); setTimeout(function(){ el.classList.remove('flash'); }, 900); }
+        return;
+      }
+    });
+  }
+  const pinBox = $('#pinbar');
+  if(pinBox){
+    pinBox.addEventListener('click', function(e){
+      const off = e.target.closest('[data-unpin]');
+      if(off){
+        e.preventDefault(); e.stopPropagation();
+        const cur = currentChannel();
+        if(cur && api.setPin){
+          api.setPin(cur.id, off.getAttribute('data-unpin'), false);
+          if(typeof toast === 'function') toast('고정을 해제했습니다');
+        }
+        return;
+      }
+      const jump = e.target.closest('[data-pin-jump]');
+      if(jump){
+        e.preventDefault();
+        const pid = jump.getAttribute('data-pin-jump');
+        const el = msgBox ? msgBox.querySelector('.msg[data-id="' + pid + '"]') : null;
+        if(el){ el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('flash'); setTimeout(function(){ el.classList.remove('flash'); }, 900); }
+        else if(typeof toast === 'function') toast('그 글이 지금 화면에 없습니다 — 위로 올려 보세요');
         return;
       }
     });
