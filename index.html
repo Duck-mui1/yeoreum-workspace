@@ -1361,7 +1361,14 @@ class SupabaseAdapter {
     }).sort(function(a,b){ return (a.sort - b.sort) || (a.createdAt - b.createdAt); });
     const chList = (data.channels || []).map(function(c){
       return { id: c.id, wsId: c.workspace_id, name: c.name, fixed: !!c.is_default, archived: !!c.archived, topic: c.topic || '', createdAt: msOf(c.created_at), sort: c.sort_order || 0 };
-    }).sort(function(a,b){ return (a.sort - b.sort) || (a.createdAt - b.createdAt) || a.name.localeCompare(b.name); });
+    }).sort(function(a,b){
+      /* v49 (준형님 12/27 14:38 직접지시): SD RPG 카테고리 방 순서를 아래 목록 순서로 고정한다.
+         DB sort_order 를 바꾸는 쓰기 RPC가 없어 화면 정렬에서 순서를 정한다. 목록에 없는 방은 뒤에 기존 규칙대로 붙는다. */
+      function ord(wsId, id){ const m = (window.WS_CHANNEL_ORDER || {})[wsId]; return m ? m.indexOf(id) : -1; }
+      const oa = ord(a.wsId, a.id), ob = ord(b.wsId, b.id);
+      if(oa >= 0 || ob >= 0){ if(oa < 0) return 1; if(ob < 0) return -1; if(oa !== ob) return oa - ob; }
+      return (a.sort - b.sort) || (a.createdAt - b.createdAt) || a.name.localeCompare(b.name);
+    });
     const ag = data.agents || [];
     const humans = ag.filter(function(a){ return a.is_admin; }).map(function(a){
       return { id: a.id, name: a.name, kind: 'human', badge: a.badge || '사람', role: '관리자', active: !!a.active, color: (a.color && a.color.length) ? a.color : ['#4752c4','#7289da'] };
@@ -2862,7 +2869,11 @@ window.addEventListener('popstate', function(ev){
 /* v33 (준형님 12/24 08:49): 앱(WebView) 안에서는 화면 이력이 안 쌓여 뒤로가기가 한 단계 못 가고 앱만 꺼졌다.
    앱이 뒤로가기를 누를 때 window.wsBack() 을 불러 「한 단계 되돌렸으면 1 / 더 되돌릴 게 없으면 0」을 받아 간다.
    순서: 사진 → 채팅방 → 방 목록 → 0(앱이 「한 번 더 누르면 종료」로 처리). */
-window.WEB_VER = 'v48';
+/* v49 (준형님 12/27 14:38 직접지시): SD RPG 카테고리 방 순서 고정. 기획 → 지휘실 → 장비 → 아이템 → 몬스터 → 엔피씨 → 비서토론방 */
+window.WS_CHANNEL_ORDER = {
+  'g_69f0b9ae32': ['c_ex3c1z2orpwf','c_a317f8a5e0','c_b7ccf75ea4','c_8c106f5c74','c_d80d7f3266','c_4c7d45cf84','c_87cb65846c']
+};
+window.WEB_VER = 'v49';
 /* 뒤로가기로 방 목록을 한 번 보여 줬는지. 이 값이 켜져 있으면 다음 뒤로가기는 「더 없음(0)」이다.
    (안 켜면 목록을 닫은 다음 뒤로가기가 목록을 다시 열어 무한 반복한다 — 12/24 확인) */
 let backRoot = false;
