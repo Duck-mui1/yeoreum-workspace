@@ -1272,9 +1272,9 @@ class SupabaseAdapter {
     if(this._pollTimer) clearInterval(this._pollTimer);
     if(this._hiddenTimer) clearInterval(this._hiddenTimer);
     const self = this;
-    this._pollTimer = setInterval(function(){ if(document.visibilityState === 'visible' && self.authed) self.refreshAll().catch(function(){}); }, 4000);
+    this._pollTimer = setInterval(function(){ if(document.visibilityState === 'visible' && self.authed) self.refreshAll().catch(function(){}); }, 20000);
     /* v47: 화면이 꺼졌거나 다른 앱을 보고 있어도 60초에 한 번 확인한다(새 글을 알림으로 알리기 위해) */
-    this._hiddenTimer = setInterval(function(){ if(document.visibilityState !== 'visible' && self.authed) self.refreshAll().catch(function(){}); }, 60000);
+    this._hiddenTimer = setInterval(function(){ if(document.visibilityState !== 'visible' && self.authed) self.refreshAll().catch(function(){}); }, 120000);
   }
   async refreshAll(){
     if(!this.authed || this._busy) return;
@@ -1282,7 +1282,7 @@ class SupabaseAdapter {
     const wantSeq = this._chanSeq;  /* v45: 요청을 보낸 시점의 방 선택 번호 */
     const wantId = this.state.activeChannel || null;
     try {
-      const data = await this._rpc('ws_sync', { p_token: this.token, p_channel_id: wantId, p_limit: 200 });
+      const data = await this._rpc('ws_sync', { p_token: this.token, p_channel_id: wantId, p_limit: 80 });
       this._applySync(data, true, wantSeq);
       if(wantSeq !== this._chanSeq){
         /* v45: 응답을 기다리는 사이 다른 방을 골랐으면 그 방 내용을 곧바로 한 번 더 받아 온다 */
@@ -1303,7 +1303,7 @@ class SupabaseAdapter {
   _loadPinsSoon(){
     if(!this.authed || !this.loadPins) return;
     const now = Date.now();
-    if(this._pinAt && (now - this._pinAt) < 8000) return;
+    if(this._pinAt && (now - this._pinAt) < 30000) return;
     this._pinAt = now;
     const self = this;
     this.loadPins(this.state.activeChannel).then(function(){
@@ -1314,7 +1314,7 @@ class SupabaseAdapter {
   async _loadAvatars(){
     if(!this.authed) return;
     const now = Date.now();
-    if(this._avatarAt && (now - this._avatarAt) < 15000) return;
+    if(this._avatarAt && (now - this._avatarAt) < 60000) return;
     this._avatarAt = now;
     try {
       const map = await this._rpc('ws_avatars', { p_token: this.token });
@@ -1335,7 +1335,7 @@ class SupabaseAdapter {
   _maybeRefreshOtherChannels(force){
     if(!this.authed || this._otherSyncing) return;
     const now = Date.now();
-    if(!force && (now - this._otherSyncAt) < 15000) return;
+    if(!force && (now - this._otherSyncAt) < 45000) return;
     const s = this.state;
     const wsById = {};
     (s.workspaces || []).forEach(function(w){ wsById[w.id] = w; });
@@ -1350,7 +1350,7 @@ class SupabaseAdapter {
     const token = this.token;
     let changed = false;
     const jobs = others.map(function(c){
-      return self._rpc('ws_list_messages', { p_token: token, p_channel_id: c.id, p_limit: 60 }).then(function(rows){
+      return self._rpc('ws_list_messages', { p_token: token, p_channel_id: c.id, p_limit: 15 }).then(function(rows){
         if(!Array.isArray(rows)) return;
         const cur = self.state;
         if(!cur.nameRegistry) cur.nameRegistry = {};
@@ -2943,7 +2943,7 @@ window.WS_CHANNEL_ORDER = {
   'g_69f0b9ae32': ['c_ex3c1z2orpwf','c_a317f8a5e0','c_sd_apk','c_b7ccf75ea4','c_8c106f5c74','c_d80d7f3266','c_sd_char','c_4c7d45cf84','c_sd_map','c_87cb65846c']
 };
 /* v50 (준형님 12/27 15:34 요청): SD RPG 카테고리 아이콘에 오리주화 그림 */
-window.WEB_VER = 'v56';
+window.WEB_VER = 'v57';
 /* 뒤로가기로 방 목록을 한 번 보여 줬는지. 이 값이 켜져 있으면 다음 뒤로가기는 「더 없음(0)」이다.
    (안 켜면 목록을 닫은 다음 뒤로가기가 목록을 다시 열어 무한 반복한다 — 12/24 확인) */
 let backRoot = false;
